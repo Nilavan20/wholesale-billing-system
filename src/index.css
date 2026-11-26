@@ -9,22 +9,25 @@
 @layer base {
   :root {
     font-family: "Nunito Variable", "Noto Sans Tamil Variable", sans-serif;
-    color: #172038;
-    background: #f7f7f3;
+    color: #0F172A;
+    background: #F8FAFC;
     font-synthesis: none;
-    --blue: #2864dc;
-    --blue-light: #e9f0ff;
-    --green: #16875c;
-    --green-light: #e5f5ee;
-    --red: #d8483e;
-    --red-light: #fcebea;
-    --yellow: #e9a923;
-    --yellow-light: #fff5d9;
-    --purple: #7956d8;
-    --purple-light: #f0ebff;
-    --ink: #172038;
-    --muted: #687189;
-    --border: #e4e5df;
+    --navy-blue: #0F172A;
+    --navy-header: #0B1120;
+    --navy-border: #1E293B;
+    --blue: #0284C7;
+    --blue-light: #E0F2FE;
+    --green: #16A34A;
+    --green-light: #DCFCE7;
+    --red: #DC2626;
+    --red-light: #FEE2E2;
+    --yellow: #D97706;
+    --yellow-light: #FEF3C7;
+    --purple: #7C3AED;
+    --purple-light: #F3E8FF;
+    --ink: #0F172A;
+    --muted: #475569;
+    --border: #CBD5E1;
 
     /* Shared semantic color system */
     --semantic-money: #15803d;
@@ -51,7 +54,7 @@
     height: 100vh;
     max-height: 100vh;
     overflow: hidden;
-    background: #f7f7f3;
+    background: #F8FAFC;
   }
   button {
     cursor: pointer;
@@ -378,6 +381,335 @@
   border-radius: 50%;
   background: var(--green);
 }
+/* ==========================================================================
+   Water Business Manager Desktop Layout & Theme
+   ========================================================================== */
+.wbm-layout {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+  background-color: #F8FAFC;
+}
+
+/* Sidebar */
+.wbm-sidebar {
+  width: 260px;
+  min-width: 260px;
+  max-width: 260px;
+  height: 100vh;
+  background-color: #0F172A;
+  border-right: 1px solid #1E293B;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: 40;
+}
+
+.wbm-sidebar-header {
+  padding: 16px 16px 14px 16px;
+  background-color: #0B1120;
+  border-bottom: 1px solid #1E293B;
+}
+
+.wbm-brand-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+}
+
+.wbm-sidebar-nav {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  scrollbar-width: none;
+}
+.wbm-sidebar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.wbm-nav-section-title {
+  padding: 8px 12px 4px 12px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #64748B;
+  text-transform: uppercase;
+}
+
+.wbm-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  background: transparent;
+  color: #94A3B8;
+  border: none;
+  border-left: 4px solid transparent;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  position: relative;
+}
+
+.wbm-nav-item:hover {
+  background-color: #1E293B;
+  color: #F8FAFC;
+}
+
+.wbm-nav-item.active {
+  background-color: #0284C7;
+  color: #FFFFFF;
+  border-left-color: #38BDF8;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+  font-weight: 700;
+}
+
+.wbm-nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wbm-nav-label {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wbm-sidebar-footer {
+  padding: 14px 14px;
+  background-color: #0B1120;
+  border-top: 1px solid #1E293B;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wbm-sidebar-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wbm-tool-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  color: #CBD5E1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wbm-tool-btn:hover {
+  background: #334155;
+  color: #FFFFFF;
+}
+
+.wbm-tool-btn.active {
+  background: rgba(2, 132, 199, 0.2);
+  border-color: #0284C7;
+  color: #38BDF8;
+}
+
+.wbm-db-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94A3B8;
+}
+
+.wbm-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22C55E;
+  box-shadow: 0 0 6px #22C55E;
+  flex-shrink: 0;
+}
+
+.wbm-app-version {
+  font-size: 10px;
+  color: #64748B;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* Main Container */
+.wbm-main-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+  background-color: #F8FAFC;
+}
+
+/* Topbar */
+.wbm-topbar {
+  height: 56px;
+  min-height: 56px;
+  max-height: 56px;
+  background-color: #FFFFFF;
+  border-bottom: 1px solid #CBD5E1;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  z-index: 30;
+}
+
+.wbm-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wbm-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wbm-page-indicator {
+  font-size: 18px;
+}
+
+.wbm-topbar-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0F172A;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.wbm-badge-trial {
+  padding: 3px 8px;
+  background-color: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.wbm-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wbm-user-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+}
+
+.wbm-role-pill {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: #FFFFFF;
+}
+
+.wbm-role-pill.role-owner {
+  background-color: #7C3AED;
+}
+.wbm-role-pill.role-manager {
+  background-color: #0284C7;
+}
+.wbm-role-pill.role-employee {
+  background-color: #D97706;
+}
+
+.wbm-user-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.wbm-btn-lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wbm-btn-lock:hover {
+  background: #E2E8F0;
+  color: #0F172A;
+}
+
+.wbm-btn-signout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #FEE2E2;
+  border: 1px solid #FECACA;
+  border-radius: 8px;
+  color: #DC2626;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wbm-btn-signout:hover {
+  background: #FCA5A5;
+  color: #991B1B;
+}
+
+/* Canvas Area */
+.wbm-canvas {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 20px 24px;
+  background-color: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+}
+
 .app-shell {
   height: 100vh;
   max-height: 100vh;

@@ -40,6 +40,25 @@ function PinLockOverlay({
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
 
+  // Keyboard navigation support for lock screen
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
+      } else if (e.key === 'Backspace') {
+        setPin((prev) => prev.slice(0, -1));
+      } else if (e.key === 'Escape') {
+        setPin('');
+      } else if (e.key === 'Enter') {
+        if (pin.length >= 4 && !checking) {
+          verify();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pin, checking]);
+
   const verify = async () => {
     if (pin.length < 4 || checking) return;
     setChecking(true);
@@ -62,8 +81,8 @@ function PinLockOverlay({
       }
       setError(
         lang === 'ta'
-          ? 'தவறான PIN. மீண்டும் முயற்சிக்கவும்.'
-          : 'Invalid credentials. Try again or sign out.',
+          ? 'தவறான PIN எண். மீண்டும் முயற்சிக்கவும்.'
+          : 'Incorrect PIN. Try again or sign out.',
       );
     } finally {
       setChecking(false);
@@ -72,33 +91,38 @@ function PinLockOverlay({
 
   return (
     <div className="pin-lock-overlay" role="dialog" aria-modal="true" aria-label="Screen locked">
-      <div className="pin-lock-card">
-        <div style={{ textAlign: 'center', marginBottom: 14 }}>
-          <span
+      <div className="pin-lock-card" style={{ maxWidth: 440, width: '100%', borderRadius: 16 }}>
+        <div style={{ textAlign: 'center', marginBottom: 16 }}>
+          <div style={{ color: '#64748B', fontSize: 13, fontWeight: 800, marginBottom: 8, letterSpacing: '0.04em' }}>
+            💧 WATER BUSINESS MANAGER
+          </div>
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: '#0284C7', letterSpacing: '-0.02em' }}>
+            🔒 {lang === 'ta' ? 'திரை பூட்டப்பட்டுள்ளது' : 'Terminal Locked'}
+          </h2>
+          <div
             style={{
-              width: 48,
-              height: 48,
-              borderRadius: 14,
-              background: '#e9f0ff',
-              color: '#2864dc',
-              display: 'inline-grid',
-              placeItems: 'center',
-              marginBottom: 8,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              background: '#F1F5F9',
+              color: '#0F172A',
+              padding: '6px 14px',
+              borderRadius: 8,
+              border: '1px solid #CBD5E1',
+              fontWeight: 800,
+              fontSize: 13,
+              marginTop: 10,
+              marginBottom: 4,
             }}
           >
-            <Icon name="lock" size={24} />
-          </span>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 900 }}>
-            {lang === 'ta' ? 'திரை பூட்டப்பட்டுள்ளது' : 'Screen Locked'}
-          </h2>
-          <p style={{ margin: '4px 0 0 0', fontSize: 13, color: '#64748b', fontWeight: 700 }}>
-            {session.name} ({t(session.role)})
-          </p>
-          <small style={{ color: '#64748b' }}>
+            <span>👤</span>
+            <span>{session.name} ({session.role.toUpperCase()})</span>
+          </div>
+          <p style={{ margin: '6px 0 0 0', fontSize: 12.5, color: '#64748B', fontWeight: 600 }}>
             {lang === 'ta'
-              ? 'உங்கள் வரைவுகள் பாதுகாப்பாக உள்ளன. தொடர PIN உள்ளிடவும்.'
-              : 'Your current draft is preserved. Enter your PIN to unlock.'}
-          </small>
+              ? 'பூட்டைத் திறக்க உங்கள் 4-8 இலக்க PIN எண்ணை உள்ளிடவும்'
+              : 'Enter 4-8 digit PIN to unlock terminal'}
+          </p>
         </div>
 
         <div className="pin-dots" aria-label={`${pin.length} digits entered`}>

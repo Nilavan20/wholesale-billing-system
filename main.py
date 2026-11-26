@@ -61,6 +61,9 @@ def main():
         # Initialize database and default master data
         engine = get_engine()
         init_database(engine, seed_defaults=True)
+        # Synchronize with teammate database if present
+        from app.services.teammate_db_service import sync_with_teammate_db
+        sync_with_teammate_db(engine)
     except Exception as e:
         logger.critical(f"Failed to initialize database: {e}", exc_info=True)
         QMessageBox.critical(
