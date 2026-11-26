@@ -46,7 +46,7 @@ class DashboardPage(QWidget):
         )
         title_col.addWidget(self.lbl_status)
 
-        self.lbl_title = QLabel(t("nav_dashboard", "Executive Overview & Dashboard"))
+        self.lbl_title = QLabel(t("nav_dashboard", "Dashboard"))
         self.lbl_title.setStyleSheet("font-size: 22px; font-weight: 800; color: #0F172A; letter-spacing: -0.3px;")
         title_col.addWidget(self.lbl_title)
 
@@ -226,21 +226,21 @@ class DashboardPage(QWidget):
         bottle_layout.setSpacing(12)
 
         b_header = QHBoxLayout()
-        self.lbl_b_title = QLabel("19 L RETURNABLE BOTTLE CIRCULATION POOL")
+        self.lbl_b_title = QLabel(t("circ_pool", "19 L RETURNABLE BOTTLE CIRCULATION POOL"))
         self.lbl_b_title.setStyleSheet("font-weight: 800; font-size: 12px; color: #0F172A; letter-spacing: 0.5px;")
         b_header.addWidget(self.lbl_b_title)
         b_header.addStretch()
 
-        lbl_b_note = QLabel("Tracking returnable assets at warehouse and in market")
-        lbl_b_note.setStyleSheet("font-size: 11.5px; color: #64748B;")
-        b_header.addWidget(lbl_b_note)
+        self.lbl_b_note = QLabel(t("circ_pool_note", "Tracking returnable assets at warehouse and in market"))
+        self.lbl_b_note.setStyleSheet("font-size: 11.5px; color: #64748B;")
+        b_header.addWidget(self.lbl_b_note)
         bottle_layout.addLayout(b_header)
 
         # 4 Matrix Metric Boxes
         b_matrix = QHBoxLayout()
         b_matrix.setSpacing(12)
 
-        def make_bottle_metric_box(label: str, color: str):
+        def make_bottle_metric_box(tag_key: str, default_label: str, color: str):
             box = QFrame()
             box.setStyleSheet(f"""
                 QFrame {{
@@ -254,19 +254,27 @@ class DashboardPage(QWidget):
             b_box_layout.setContentsMargins(8, 6, 8, 6)
             b_box_layout.setSpacing(2)
 
-            lbl_tag = QLabel(label.upper())
+            lbl_tag = QLabel(t(tag_key, default_label).upper())
             lbl_tag.setStyleSheet("color: #64748B; font-size: 10.5px; font-weight: 700; letter-spacing: 0.3px;")
             b_box_layout.addWidget(lbl_tag)
 
             lbl_val = QLabel("0")
             lbl_val.setStyleSheet(f"color: {color}; font-size: 18px; font-weight: 800;")
             b_box_layout.addWidget(lbl_val)
-            return box, lbl_val
+            return box, lbl_tag, lbl_val
 
-        self.box_full, self.lbl_b_full = make_bottle_metric_box("Filled at Plant (Ready)", "#16A34A")
-        self.box_empty, self.lbl_b_empty = make_bottle_metric_box("Empty in Warehouse", "#D97706")
-        self.box_cust, self.lbl_b_customer = make_bottle_metric_box("With Customers (In Market)", "#0284C7")
-        self.box_total, self.lbl_b_total = make_bottle_metric_box("Total Bottle Asset Pool", "#0F172A")
+        self.box_full, self.lbl_b_full_tag, self.lbl_b_full = make_bottle_metric_box(
+            "full_at_plant", "Filled at Plant (Ready)", "#16A34A"
+        )
+        self.box_empty, self.lbl_b_empty_tag, self.lbl_b_empty = make_bottle_metric_box(
+            "empty_at_plant", "Empty in Warehouse", "#D97706"
+        )
+        self.box_cust, self.lbl_b_cust_tag, self.lbl_b_customer = make_bottle_metric_box(
+            "with_customers", "With Customers (In Market)", "#0284C7"
+        )
+        self.box_total, self.lbl_b_total_tag, self.lbl_b_total = make_bottle_metric_box(
+            "total_asset_pool", "Total Bottle Asset Pool", "#0F172A"
+        )
 
         b_matrix.addWidget(self.box_full)
         b_matrix.addWidget(self.box_empty)
@@ -291,13 +299,13 @@ class DashboardPage(QWidget):
         stock_layout.setSpacing(12)
 
         s_header = QHBoxLayout()
-        self.sec_title = QLabel("CURRENT PRODUCT INVENTORY & VALUATION")
+        self.sec_title = QLabel(t("current_inv_val", "CURRENT PRODUCT INVENTORY & VALUATION"))
         self.sec_title.setStyleSheet("font-size: 12px; font-weight: 800; color: #0F172A; letter-spacing: 0.5px;")
         s_header.addWidget(self.sec_title)
         s_header.addStretch()
 
-        btn_view_stock = QPushButton("Manage Stock →")
-        btn_view_stock.setStyleSheet("""
+        self.btn_view_stock = QPushButton(t("manage_stock", "Manage Stock →"))
+        self.btn_view_stock.setStyleSheet("""
             QPushButton {
                 background: transparent;
                 border: none;
@@ -309,14 +317,19 @@ class DashboardPage(QWidget):
                 color: #0369A1;
             }
         """)
-        btn_view_stock.clicked.connect(lambda: self.main_window.navigate_to("stock"))
-        s_header.addWidget(btn_view_stock)
+        self.btn_view_stock.clicked.connect(lambda: self.main_window.navigate_to("stock"))
+        s_header.addWidget(self.btn_view_stock)
         stock_layout.addLayout(s_header)
 
         self.table_stock = QTableWidget()
         self.table_stock.setColumnCount(6)
         self.table_stock.setHorizontalHeaderLabels([
-            "Code", "Product Name", "Packaging / Size", "Available Stock", "Min Threshold", "Valuation (FIFO)"
+            t("th_code", "Code"),
+            t("th_prod_name", "Product Name"),
+            t("th_size", "Packaging / Size"),
+            t("th_avail_stock", "Available Stock"),
+            t("th_min_thresh", "Min Threshold"),
+            t("th_valuation", "Valuation (FIFO)"),
         ])
         self.table_stock.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table_stock.setAlternatingRowColors(True)
@@ -350,7 +363,9 @@ class DashboardPage(QWidget):
 
     def retranslate_ui(self):
         """Update dashboard texts when language changes."""
-        self.lbl_title.setText(t("nav_dashboard", "Executive Overview & Dashboard"))
+        self.lbl_status.setText(t("system_operational", "● SYSTEM OPERATIONAL"))
+        self.lbl_title.setText(t("nav_dashboard", "Dashboard"))
+        self.lbl_sub.setText(t("exec_dashboard_sub", "Real-time financial status, wholesale billing, inventory valuation & bottle circulation"))
         self.btn_refresh.setText(f"⟳ {t('btn_refresh', 'Refresh')}")
         self.btn_new_bill.setText(t("btn_new_bill", "+ New Sale Invoice"))
         self.btn_add_stock.setText(t("btn_add_stock", "Adjust Stock"))
@@ -361,7 +376,30 @@ class DashboardPage(QWidget):
         if hasattr(self, 'btn_daily_closing'):
             self.btn_daily_closing.setText(f"✓ {t('nav_daily_closing', 'Daily Closing')}")
         if hasattr(self, 'lbl_b_title'):
-            self.lbl_b_title.setText(t("returnable_bottle_balance", "19 L RETURNABLE BOTTLE CIRCULATION POOL"))
+            self.lbl_b_title.setText(t("circ_pool", "19 L RETURNABLE BOTTLE CIRCULATION POOL"))
+        if hasattr(self, 'lbl_b_note'):
+            self.lbl_b_note.setText(t("circ_pool_note", "Tracking returnable assets at warehouse and in market"))
+        if hasattr(self, 'lbl_b_full_tag'):
+            self.lbl_b_full_tag.setText(t("full_at_plant", "Filled at Plant (Ready)").upper())
+        if hasattr(self, 'lbl_b_empty_tag'):
+            self.lbl_b_empty_tag.setText(t("empty_at_plant", "Empty in Warehouse").upper())
+        if hasattr(self, 'lbl_b_cust_tag'):
+            self.lbl_b_cust_tag.setText(t("with_customers", "With Customers (In Market)").upper())
+        if hasattr(self, 'lbl_b_total_tag'):
+            self.lbl_b_total_tag.setText(t("total_asset_pool", "Total Bottle Asset Pool").upper())
+        if hasattr(self, 'sec_title'):
+            self.sec_title.setText(t("current_inv_val", "CURRENT PRODUCT INVENTORY & VALUATION"))
+        if hasattr(self, 'btn_view_stock'):
+            self.btn_view_stock.setText(t("manage_stock", "Manage Stock →"))
+        if hasattr(self, 'table_stock'):
+            self.table_stock.setHorizontalHeaderLabels([
+                t("th_code", "Code"),
+                t("th_prod_name", "Product Name"),
+                t("th_size", "Packaging / Size"),
+                t("th_avail_stock", "Available Stock"),
+                t("th_min_thresh", "Min Threshold"),
+                t("th_valuation", "Valuation (FIFO)"),
+            ])
         if hasattr(self, 'card_today_sales'):
             self.card_today_sales.title_label.setText(t("today_sales", "TODAY'S TOTAL SALES"))
             self.card_monthly_rev.title_label.setText(t("monthly_revenue", "MONTHLY NET REVENUE"))

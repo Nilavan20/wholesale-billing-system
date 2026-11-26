@@ -14,7 +14,7 @@ export function Home({
   token: string;
   role?: Role;
 }) {
-  const { lang } = useApp();
+  const { t, lang } = useApp();
   const [summary, setSummary] = useState({
     cash: null as number | null,
     sales: null as number | null,
@@ -101,54 +101,40 @@ export function Home({
   const quickActions: Array<{
     screen: Screen;
     icon: IconName;
-    titleEn: string;
-    titleTa: string;
-    descEn: string;
-    descTa: string;
+    title: string;
+    desc: string;
     tag: string;
     accentColor: string;
   }> = [
     {
       screen: 'sale',
       icon: 'sale',
-      titleEn: 'New Billing Invoice',
-      titleTa: 'புதிய விற்பனை இன்வாய்ஸ்',
-      descEn: 'Point-of-sale wholesale billing, discount tiers, empty bottle exchange & thermal receipt.',
-      descTa: 'மொத்த விற்பனை பில், தள்ளுபடி நிலைகள், காலி கேன் வரவு மற்றும் ரசீது அச்சிடுதல்.',
+      title: t('newSaleInvoiceTitle'),
+      desc: t('newSaleInvoiceDesc'),
       tag: 'Alt+1',
       accentColor: '#0284C7',
     },
     {
       screen: 'stock',
       icon: 'stock',
-      titleEn: 'Inventory & Batch Intake',
-      titleTa: 'சரக்கு கையிருப்பு & கொள்முதல்',
-      descEn: 'FIFO batch tracking, stock adjustments, plant refill allocations & low stock alerts.',
-      descTa: 'FIFO தொகுதி மேலாண்மை, கையிருப்பு திருத்தங்கள் மற்றும் உற்பத்தி கண்காணிப்பு.',
+      title: t('inventoryIntakeTitle'),
+      desc: t('inventoryIntakeDesc'),
       tag: 'Alt+2',
       accentColor: '#16A34A',
     },
     {
       screen: 'payments',
       icon: 'wallet',
-      titleEn: 'Credit Collections & Returns',
-      titleTa: 'கடன் வசூல் & காலி கேன் சேகரிப்பு',
-      descEn: 'Record customer credit payments, settle overdue balances, receive returnable empties.',
-      descTa: 'வாடிக்கையாளர் கடன் செலுத்துதல் மற்றும் வாடிக்கையாளர் காலி கேன் வரவுகளைப் பதிவு செய்தல்.',
+      title: t('creditCollectionsTitle'),
+      desc: t('creditCollectionsDesc'),
       tag: 'Alt+3',
       accentColor: '#D97706',
     },
     {
       screen: 'reports',
       icon: 'chart',
-      titleEn: 'Financial Reports & Ledger',
-      titleTa: 'நிதி மற்றும் விற்பனை அறிக்கைகள்',
-      descEn: isManagerOrOwner
-        ? 'Daily closing summary, customer statements, gross profit analysis & VAT/tax records.'
-        : 'Daily billing registers, receipt histories, and payment logs.',
-      descTa: isManagerOrOwner
-        ? 'தினசரி கணக்கு மூடல், வாடிக்கையாளர் பேரேடு மற்றும் லாப அறிக்கை.'
-        : 'தினசரி விற்பனை பதிவேடு மற்றும் ரசீது வரலாறு.',
+      title: t('financialReportsTitle'),
+      desc: t('financialReportsDesc'),
       tag: 'Alt+4',
       accentColor: '#7C3AED',
     },
@@ -172,15 +158,13 @@ export function Home({
         <div>
           <div className="pro-header-badge">
             <span className="pro-pulse-dot" />
-            <span>{isTa ? 'நேரடி வணிக நிலை' : 'Live System Status'}</span>
+            <span>{t('liveStatus')}</span>
           </div>
           <h1 className="pro-title">
-            {isTa ? 'வணிக மேலோட்டம் & டாஷ்போர்டு' : 'Executive Overview & Dashboard'}
+            {t('executiveOverview')}
           </h1>
           <p className="pro-subtitle">
-            {isTa
-              ? `கொழும்பு நேரம் • ${formattedDate} • நிகழ்நேர விற்பனை மற்றும் கையிருப்பு நிலை`
-              : `Colombo Time • ${formattedDate} • Real-time sales, collections & inventory health`}
+            {`${formattedDate} • ${t('dashboardSubtitle')}`}
           </p>
         </div>
 
@@ -189,20 +173,20 @@ export function Home({
             type="button"
             className="pro-btn-secondary"
             onClick={() => setScreen('payments')}
-            title="Collect customer payments or receive cans"
+            title={t('receivePayment')}
           >
             <Icon name="wallet" size={16} />
-            <span>{isTa ? 'கடன் வசூல்' : 'Receive Payment'}</span>
+            <span>{t('receivePayment')}</span>
           </button>
 
           <button
             type="button"
             className="pro-btn-primary"
             onClick={() => setScreen('sale')}
-            title="Create a new sales invoice"
+            title={t('newInvoice')}
           >
             <Icon name="sale" size={16} />
-            <span>{isTa ? '+ புதிய இன்வாய்ஸ்' : '+ New Invoice'}</span>
+            <span>{t('newInvoice')}</span>
           </button>
         </div>
       </div>
@@ -212,7 +196,7 @@ export function Home({
         {/* KPI 1: Gross Sales */}
         <div className="pro-kpi-card">
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{isTa ? 'இன்றைய விற்பனை' : "TODAY'S REVENUE"}</span>
+            <span className="pro-kpi-label">{t('todayRevenue')}</span>
             <span className="pro-kpi-icon blue">
               <Icon name="sale" size={16} />
             </span>
@@ -221,15 +205,15 @@ export function Home({
             {summary.sales === null ? '—' : formatMoney(summary.sales)}
           </div>
           <div className="pro-kpi-foot">
-            <span className="pro-badge-neutral">{isTa ? 'மொத்த விற்பனை' : 'Gross Billed'}</span>
-            <span>{isTa ? 'இன்றைய இன்வாய்ஸ்கள்' : 'Today’s completed sales'}</span>
+            <span className="pro-badge-neutral">{t('grossBilled')}</span>
+            <span>{t('todaySalesNote')}</span>
           </div>
         </div>
 
         {/* KPI 2: Collections */}
         <div className="pro-kpi-card">
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{isTa ? 'இன்றைய வசூல்' : 'TOTAL COLLECTIONS'}</span>
+            <span className="pro-kpi-label">{t('totalCollections')}</span>
             <span className="pro-kpi-icon green">
               <Icon name="wallet" size={16} />
             </span>
@@ -238,8 +222,8 @@ export function Home({
             {summary.cash === null ? '—' : formatMoney(summary.cash)}
           </div>
           <div className="pro-kpi-foot">
-            <span className="pro-badge-success">{isTa ? 'பணம் / வங்கி' : 'Cash & Bank'}</span>
-            <span>{isTa ? 'நேரடி பண வரவு' : 'Inflow collected today'}</span>
+            <span className="pro-badge-success">{t('cashAndBank')}</span>
+            <span>{t('inflowToday')}</span>
           </div>
         </div>
 
@@ -247,7 +231,7 @@ export function Home({
         <div className="pro-kpi-card">
           <div className="pro-kpi-top">
             <span className="pro-kpi-label">
-              {isManagerOrOwner ? (isTa ? 'மொத்த லாபம்' : 'EST. GROSS PROFIT') : (isTa ? 'அணுகல்' : 'STAFF LEVEL')}
+              {isManagerOrOwner ? t('estGrossProfit') : t('staffLevel')}
             </span>
             <span className="pro-kpi-icon purple">
               <Icon name="chart" size={16} />
@@ -261,30 +245,30 @@ export function Home({
                 : { color: isManagerOrOwner ? '#7C3AED' : '#0F172A' }
             }
           >
-            {isManagerOrOwner ? (summary.profit !== null ? formatMoney(summary.profit) : '—') : 'Active Terminal'}
+            {isManagerOrOwner ? (summary.profit !== null ? formatMoney(summary.profit) : '—') : t('activeTerminal')}
           </div>
           <div className="pro-kpi-foot">
             <span className="pro-badge-neutral">
-              {isManagerOrOwner ? (isTa ? 'விளிம்பு' : 'FIFO Margin') : role.toUpperCase()}
+              {isManagerOrOwner ? t('fifoMargin') : role.toUpperCase()}
             </span>
-            <span>{isTa ? 'செலவு நீங்கலாக' : 'Excludes overhead expenses'}</span>
+            <span>{t('excludesExpenses')}</span>
           </div>
         </div>
 
         {/* KPI 4: 19L Can Stock */}
         <div className="pro-kpi-card">
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{isTa ? '19L கேன் கையிருப்பு' : '19 L RETURNABLE CANS'}</span>
+            <span className="pro-kpi-label">{t('returnable19L')}</span>
             <span className="pro-kpi-icon amber">
               <Icon name="bottle" size={16} />
             </span>
           </div>
           <div className="pro-kpi-val">
-            {can19Stock} <span style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>{isTa ? 'நிரப்பியது' : 'Filled'}</span>
+            {can19Stock} <span style={{ fontSize: 14, fontWeight: 600, color: '#64748B' }}>{t('filled')}</span>
           </div>
           <div className="pro-kpi-foot">
-            <span className="pro-badge-amber">{can19Used} {isTa ? 'காலி' : 'Empties'}</span>
-            <span>{can19Damaged} {isTa ? 'சேதம்' : 'Damaged at plant'}</span>
+            <span className="pro-badge-amber">{can19Used} {t('empties')}</span>
+            <span>{can19Damaged} {t('damagedAtPlant')}</span>
           </div>
         </div>
       </div>
@@ -297,10 +281,10 @@ export function Home({
             <div className="pro-card-header">
               <div>
                 <h2 className="pro-card-title">
-                  {isTa ? 'முக்கிய செயல்பாடுகள்' : 'Operations & Billing Terminal'}
+                  {t('operationsHub')}
                 </h2>
                 <p className="pro-card-subtitle">
-                  {isTa ? 'நேரடி விற்பனை, சரக்கு மற்றும் கணக்கியல் பணிகளுக்குச் செல்லவும்' : 'Direct shortcuts to critical daily wholesale workflows'}
+                  {t('operationsSub')}
                 </p>
               </div>
             </div>
@@ -324,10 +308,10 @@ export function Home({
 
                   <div className="pro-action-info">
                     <div className="pro-action-title-row">
-                      <b className="pro-action-title">{isTa ? act.titleTa : act.titleEn}</b>
+                      <b className="pro-action-title">{act.title}</b>
                       <span className="pro-shortcut-pill">{act.tag}</span>
                     </div>
-                    <p className="pro-action-desc">{isTa ? act.descTa : act.descEn}</p>
+                    <p className="pro-action-desc">{act.desc}</p>
                   </div>
 
                   <div className="pro-action-arrow">
@@ -346,10 +330,10 @@ export function Home({
             <div className="pro-card-header">
               <div>
                 <h2 className="pro-card-title">
-                  {isTa ? '19L கேன் இருப்பு நிலை' : '19 L Can Circulation'}
+                  {t('canCirculation')}
                 </h2>
                 <p className="pro-card-subtitle">
-                  {isTa ? 'தொழிற்சாலை மற்றும் வாடிக்கையாளர் கேன்கள்' : 'Plant warehouse & customer balances'}
+                  {t('canCirculationSub')}
                 </p>
               </div>
               <button
@@ -357,25 +341,25 @@ export function Home({
                 className="pro-link-btn"
                 onClick={() => setScreen('stock')}
               >
-                {isTa ? 'மேலாண்மை' : 'Manage'} →
+                {t('manage')} →
               </button>
             </div>
 
             <div className="pro-container-matrix">
               <div className="pro-matrix-cell">
-                <span className="pro-matrix-label">{isTa ? 'நிரப்பியது' : 'Full at Plant'}</span>
+                <span className="pro-matrix-label">{t('fullAtPlant')}</span>
                 <b className="pro-matrix-val text-green">{can19Stock}</b>
               </div>
               <div className="pro-matrix-cell">
-                <span className="pro-matrix-label">{isTa ? 'காலி கேன்' : 'Empty at Plant'}</span>
+                <span className="pro-matrix-label">{t('emptyAtPlant')}</span>
                 <b className="pro-matrix-val text-amber">{can19Used}</b>
               </div>
               <div className="pro-matrix-cell">
-                <span className="pro-matrix-label">{isTa ? 'வாடிக்கையாளரிடம்' : 'At Customers'}</span>
+                <span className="pro-matrix-label">{t('atCustomers')}</span>
                 <b className="pro-matrix-val text-blue">11</b>
               </div>
               <div className="pro-matrix-cell">
-                <span className="pro-matrix-label">{isTa ? 'சேதமானது' : 'Damaged'}</span>
+                <span className="pro-matrix-label">{t('damagedCount')}</span>
                 <b className="pro-matrix-val text-red">{can19Damaged}</b>
               </div>
             </div>
@@ -386,10 +370,10 @@ export function Home({
             <div className="pro-card-header">
               <div>
                 <h2 className="pro-card-title">
-                  {isTa ? 'சரக்கு விழிப்புணர்வு' : 'Inventory Stock Alerts'}
+                  {t('stockAlerts')}
                 </h2>
                 <p className="pro-card-subtitle">
-                  {isTa ? 'குறைந்த கையிருப்பு உள்ள பொருட்கள்' : 'Items reaching replenishment threshold'}
+                  {t('stockAlertsSub')}
                 </p>
               </div>
               <button
@@ -397,17 +381,17 @@ export function Home({
                 className="pro-link-btn"
                 onClick={() => openStockForProduct()}
               >
-                {isTa ? 'அனைத்தும்' : 'View All'} →
+                {t('viewAll')} →
               </button>
             </div>
 
             {loadingStock ? (
               <div style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                {isTa ? 'சரக்கு விவரங்கள் சரிபார்க்கப்படுகின்றன...' : 'Loading inventory status...'}
+                Loading...
               </div>
             ) : stockError ? (
               <div style={{ padding: '16px', color: '#DC2626', fontSize: 13 }}>
-                {isTa ? 'சரக்கு தகவலை ஏற்ற முடியவில்லை' : 'Unable to query inventory levels'}
+                Unable to query inventory levels
               </div>
             ) : lowStockItems.length > 0 ? (
               <div className="pro-stock-alert-list">
@@ -426,15 +410,15 @@ export function Home({
 
                       <div className="pro-stock-alert-actions">
                         <span className={`pro-stock-pill ${isZero ? 'danger' : 'warning'}`}>
-                          {isZero ? (isTa ? 'கையிருப்பு இல்லை' : 'Out of Stock') : `${item.stock} left`}
+                          {isZero ? t('outOfStock') : `${item.stock} ${t('left')}`}
                         </span>
                         <button
                           type="button"
                           className="pro-btn-restock"
                           onClick={() => openStockForProduct(item.type_id)}
-                          title="Open batch intake for this item"
+                          title={t('restock')}
                         >
-                          {isTa ? 'வரவு' : 'Restock'}
+                          {t('restock')}
                         </button>
                       </div>
                     </div>
@@ -446,10 +430,10 @@ export function Home({
                 <span className="pro-healthy-check">✓</span>
                 <div>
                   <b style={{ color: '#166534', fontSize: 13.5, display: 'block' }}>
-                    {isTa ? 'அனைத்து சரக்குகளும் போதுமானவை' : 'All Inventory Levels Healthy'}
+                    {t('allHealthy')}
                   </b>
                   <small style={{ color: '#15803D', fontSize: 12 }}>
-                    {isTa ? 'எந்தவொரு பொருளுக்கும் உடனடியாக மறுவரிசைப்படுத்தல் தேவையில்லை.' : 'No items currently below minimum replenishment thresholds.'}
+                    {t('allHealthySub')}
                   </small>
                 </div>
               </div>
