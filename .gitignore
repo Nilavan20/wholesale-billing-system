@@ -1,26 +1,59 @@
-node_modules
-dist
-dist-ssr
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+backend/**/__pycache__/
+
+# Virtual Environment
+venv/
+env/
+.venv/
+
+# Node & Frontend dependencies
+node_modules/
+dist-ssr/
 *.local
-data/*.db
-data/*.db-wal
-data/*.db-shm
-.env
-.env.*
-!.env.example
+
+# Build & Distribution artifacts
+build/
+dist/
+*.spec.bak
+
+# Archives
+*.zip
+*.tar
+*.gz
+
+# Test caches & temporary data
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local databases & logs
+*.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
 *.sqlite3
+*.log
 *.dump
 *.backup
 *.bak
-*.pem
-*.key
 backup/
 dumps/
-.venv/
+data/*.db
+data/*.db-wal
+data/*.db-shm
 
-__pycache__/
-*.pyc
-backend/**/__pycache__/
+# Environment & credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# IDE files
+.vscode/
+.idea/

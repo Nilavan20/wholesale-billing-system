@@ -39,9 +39,11 @@ async function startServer(): Promise<void> {
   }
 
   const port = Number(process.env.PORT ?? 3000);
-  const host = process.env.HOST ?? (isProd ? '127.0.0.1' : '0.0.0.0');
+  const host = process.env.HOST ?? '127.0.0.1';
   app.listen(port, host, () => {
-    console.log(`Wholesale Water Billing server listening on http://${host}:${port}`);
+    console.log(`Wholesale Water Billing server running at:`);
+    console.log(`  > Local:   http://localhost:${port}/`);
+    console.log(`  > Network: http://127.0.0.1:${port}/`);
   });
 }
 

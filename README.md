@@ -1,31 +1,82 @@
-# Wholesale Water Billing
+# Wholesale Water Billing & Stock Management System
+### Complete Bottled Water Stock, Billing, Credit, Refill, Revenue & Accounting System
 
-This version uses React/Vite with an Express server and a local SQLite database. It imports the app from `thivi400/inventory-billing` at `d096e26960821440aa687420b6df6cb632c6d342`. Node.js 22.13+ is required at runtime; Bun is used to install the locked dependencies. The prior FastAPI/PostgreSQL implementation remains available in Git history; this version **does not import or migrate its data**.
+A production-grade system built specifically for bottled water wholesale and distribution businesses in Sri Lanka.
+This project integrates:
+1. **Windows Desktop Application**: Built with Python 3.13, PySide6 (Qt6), SQLAlchemy, and SQLite.
+2. **PostgreSQL Relational Database**: Complete schema in `database/` with 20 modular SQL scripts, views, triggers, and functions (`install.sql`).
+3. **Web / API Backend**: Node/Express and FastAPI services with bilingual (English & தமிழ்) invoice generation and offline-ready sync.
 
-## Run a disposable trial
+---
 
-With Node.js 22 and Bun installed:
+## 1. Relational Database Modules (`database/`)
+The system database is organized into 20 numbered modules for installation and verification:
+- `00_extension.sql`: Extensions (UUID generation, pgcrypto).
+- `01_lists.sql`: Units, categories, areas, payment methods, expense categories.
+- `02_users_and_activity.sql`: User authentication, roles (`owner`, `manager`, `employee`), sessions, immutable activity log.
+- `03_user_functions.sql`: User management, PIN hashing, login session verification.
+- `04_products.sql`: Master products catalog and product types (SKUs, packaging, returnable flag).
+- `05_customers_suppliers.sql`: Customer accounts (credit limits, balances, areas) and suppliers.
+- `06_stock_tables.sql`: Batch-wise inventory (`stock_batches`), transaction history (`inventory_transactions`), and `price_history`.
+- `07_stock_indexes.sql`: Performance indexes for stock lookup and batch queues.
+- `08_receive_stock.sql`: Receiving workflow and auto-batch number generation.
+- `09_stock_corrections.sql`: Stock adjustment, damage, and expiry management.
+- `10_pick_batches.sql`: FIFO batch allocation engine (`pick_batches`).
+- `11_stock_views.sql`: Batch queue (`v_batch_queue`), stock by type (`v_stock_by_type`), activity timeline.
+- `12_customer_groups.sql`: Customer groups (`Regular`, `New`) and batch assignment rules.
+- `13_sales_tables.sql`: Sales orders (`sales`), line items (`sale_items`), returns (`sale_returns`), ledger (`customer_ledger`), containers (`customer_containers`), and expenses.
+- `14_sales_indexes.sql`: Sales performance indexes.
+- `15_customer_accounts.sql`: Customer ledger functions, debt payment allocations.
+- `16_create_sale.sql`: Atomic sale transaction with FIFO stock deduction and returnable can tracking.
+- `17_cancel_and_return.sql`: Reversals, returns, and invoice cancellations.
+- `18_containers_expenses_suppliers.sql`: 19L can exchange movements, operating expenses, and supplier payables.
+- `19_reports.sql`: Reconciled statements, customer balances (`v_customer_balances`), and monthly P&L (`v_monthly_summary`).
 
-```sh
-bun install --frozen-lockfile
-npm run lint
-npm run build
-```
+---
 
-For a production-mode trial on Windows PowerShell, use a new SQLite path distinct from all shop data:
+## 2. Desktop Application Features (`app/`)
+1. **Product Inventory & Multi-Packaging**:
+   - Standard bottle sizes: 500 ml, 1 L, 1.5 L, 5 L, and 19 L returnable bottles.
+   - Conversion between single bottles, packs, and cases (e.g. Case of 12, Case of 24).
+2. **Traceable FIFO Batch Costing**:
+   - Automatic generation of unique sequential batch numbers (`B-000001` format).
+   - Strict First-In, First-Out (FIFO) allocation ensuring historical unit cost integrity.
+3. **High-Speed Billing & Invoicing**:
+   - Walk-in cash or identified customer credit sales.
+   - Pre-configured agreed customer selling prices and on-the-fly custom overrides.
+   - Automatic 19L bottle exchange tracking on each invoice.
+4. **Special 19 L Returnable Bottle Workflow**:
+   - Distinct physical bottle states: Full in shop, empty in shop, held by customer, damaged, refilling.
+   - Full bottle delivery, exchange, and empty return without water purchase.
+   - Refill batch workflow tracking water treatment, caps, and direct costs.
+5. **Customer Accounts & Credit Management**:
+   - Real-time customer financial ledger with strict debit/credit tracking.
+   - Automatic payment allocation to current or oldest outstanding invoices.
+   - Overpayment securely held as customer advance credits.
+6. **Financial Reports & Analytics**:
+   - Profit & Loss statements with exact FIFO COGS.
+   - Cashbook distinguishing cash sales, credit collections, deposits, and expenses.
+7. **Bilingual Localization (English & தமிழ்)**:
+   - Full interface and printable invoice localization with complex Tamil Unicode support.
 
+---
+
+## 3. Quick Start
+
+### Windows Desktop Application (Python)
 ```powershell
-$env:DB_PATH = Join-Path $env:TEMP ("billing-trial-" + [guid]::NewGuid() + ".sqlite")
-$env:NODE_ENV = "production"
-npm start
+# Activate virtual environment
+.\venv\Scripts\Activate.ps1
+
+# Run tests
+pytest -v
+
+# Start application
+python main.py
 ```
 
-Open `http://127.0.0.1:3000`. Use **Load Sample Trial Shop** only in the disposable database. Production mode serves the existing `dist/` build and binds to loopback by default. `npm run dev` starts the development server; use a disposable `DB_PATH` for it as well. Preserve any existing PostgreSQL or SQLite backups; do not point this app or a trial at an existing shop database.
-
-## Verification
-
+### PostgreSQL Database Installation
 ```sh
-npx --no-install tsx scripts/verify-all-gates.ts
+createdb billing
+psql -d billing -v ON_ERROR_STOP=1 -f install.sql
 ```
-
-The API verification script creates its own temporary SQLite database regardless of `DB_PATH`. It never uses the app's data file. These are Linux/Node and SQLite checks, not Windows installer, physical printer, backup/restore, or production migration tests. `docs/SPEC.md` is the project's requirements reference, not a claim that the imported version implements every item.
