@@ -260,7 +260,7 @@ class PurchaseService:
         - If purchase history exists, deactivate.
         - If unused, permanently delete.
         """
-        if isinstance(session, int) and supplier_id is None:
+        if (not isinstance(session, Session)) and supplier_id is None:
             supplier_id = session
             session = None
 
@@ -274,7 +274,10 @@ class PurchaseService:
 
         last_entry = (
             session.query(SupplierLedgerEntry)
-            .filter_by(supplier_id=supplier_id)
+            .filter(
+                (SupplierLedgerEntry.supplier_id == str(supplier_id)) |
+                (SupplierLedgerEntry.supplier_id == supplier_id)
+            )
             .order_by(SupplierLedgerEntry.id.desc())
             .first()
         )
@@ -282,7 +285,17 @@ class PurchaseService:
         if bal > 0:
             raise ValueError(f"Cannot remove supplier '{supplier.name}'. You still owe {format_currency(bal)}. Balance must be settled first.")
 
-        has_purchases = session.query(PurchaseInvoice).filter_by(supplier_id=supplier_id).count() > 0
+        has_purchases = (
+            session.query(PurchaseInvoice)
+            .filter(
+                (PurchaseInvoice.supplier_id == str(supplier_id)) |
+                (PurchaseInvoice.supplier_id == supplier_id)
+            )
+            .count() > 0
+        )
+        if not has_purchases:
+            from app.database.models.inventory import InventoryBatch
+            has_purchases = session.query(InventoryBatch).filter_by(supplier_id=supplier_id).count() > 0
         if has_purchases:
             supplier.is_active = False
             AuditService.log_action(
@@ -321,7 +334,7 @@ class PurchaseService:
         user_id: Optional[int] = None
     ) -> Supplier:
         """Reactivate an archived supplier."""
-        if isinstance(session, int) and supplier_id is None:
+        if (not isinstance(session, Session)) and supplier_id is None:
             supplier_id = session
             session = None
 

@@ -1,119 +1,118 @@
-"""Payment processing service for Customers and Suppliers."""
+"""Payment processing service for Customers and Suppliers mapped to PostgreSQL."""
 
-from typing import Optional, Dict, Any
-from sqlalchemy import func
+import uuid
+from decimal import Decimal
+from typing import Optional, Dict, Any, Union
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.database.models.customer import Customer
-from app.database.models.payment import CustomerPayment, CustomerLedgerEntry
-from app.services.credit_service import CreditService
+from app.database.models.supplier import Supplier
+from app.database.models.payment import CustomerPayment, CustomerLedgerEntry, SupplierPayment, PaymentMethod
+from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
-from app.utilities.dates import now_colombo
+from app.database.connection import get_db_session, execute_scalar
+from app.utilities.dates import now_colombo, today_colombo
 from app.utilities.currency import format_currency
 
 
 class PaymentService:
     @staticmethod
     def generate_payment_number(session: Session, prefix: str = "RCP-") -> str:
-        """Generate unique receipt / payment number."""
+        """Payment IDs are UUIDs; returns prefix with timestamp for display."""
         date_str = now_colombo().strftime("%Y%m")
-        pfx = f"{prefix}{date_str}-"
-        last = (
-            session.query(CustomerPayment)
-            .filter(CustomerPayment.payment_number.like(f"{pfx}%"))
-            .order_by(CustomerPayment.id.desc())
-            .first()
-        )
-        seq = 1
-        if last:
-            try:
-                seq = int(last.payment_number.split("-")[-1]) + 1
-            except (ValueError, IndexError):
-                seq = 1
-        return f"{pfx}{seq:04d}"
+        return f"{prefix}{date_str}"
 
     @staticmethod
     def record_customer_payment(
         session: Session,
-        customer_id: int,
+        customer_id: Any,
         amount_cents: int,
         payment_method: str = "CASH",
         reference_no: Optional[str] = None,
         notes: Optional[str] = None,
-        specific_invoice_allocations: Optional[Dict[int, int]] = None,
-        user_id: Optional[int] = None
+        specific_invoice_allocations: Optional[Dict[Any, int]] = None,
+        user_id: Optional[Any] = None
     ) -> CustomerPayment:
         """
-        Record a customer payment.
-        Allocates to unpaid invoices (oldest first or manual).
-        If customer overpays, remaining amount becomes an advance (credit to customer).
-        Updates customer ledger atomically.
+        Record a customer payment using PostgreSQL receive_payment() stored function.
+        Updates customer balance and posts to customer_ledger automatically.
         """
         if amount_cents <= 0:
             raise ValueError("Payment amount must be greater than zero.")
 
-        customer = session.query(Customer).filter_by(id=customer_id).first()
-        if not customer:
-            raise ValueError(f"Customer #{customer_id} not found.")
+        current_u = AuthService.get_current_user()
+        acting_uid = user_id or (current_u.user_id if current_u else None)
+        if not acting_uid:
+            acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager', 'employee') LIMIT 1;")
 
-        pay_num = PaymentService.generate_payment_number(session, prefix="RCP-")
+        # Resolve method ID
+        method_id = session.execute(
+            text("SELECT method_id FROM payment_methods WHERE method_name ILIKE :m LIMIT 1;"),
+            {"m": (payment_method or "Cash").strip()}
+        ).scalar()
 
-        # Create payment record
-        payment = CustomerPayment(
-            payment_number=pay_num,
-            customer_id=customer_id,
-            payment_date=now_colombo(),
-            amount_cents=amount_cents,
-            payment_method=payment_method,
-            reference_no=reference_no,
-            unallocated_amount_cents=0,  # Will be updated below
-            notes=notes,
-            user_id=user_id
-        )
-        session.add(payment)
-        session.flush()
+        # Check if specific invoice was targeted
+        sale_id = None
+        if specific_invoice_allocations and len(specific_invoice_allocations) == 1:
+            sale_id = list(specific_invoice_allocations.keys())[0]
 
-        # Allocate against invoices
-        allocated_cents, advance_cents = CreditService.allocate_payment_to_invoices(
-            session=session,
-            payment_id=payment.id,
-            customer_id=customer_id,
-            total_payment_cents=amount_cents,
-            specific_invoice_allocations=specific_invoice_allocations
-        )
-        payment.unallocated_amount_cents = advance_cents
+        amount = Decimal(amount_cents) / Decimal(100)
+        pay_notes = notes or reference_no or "Customer payment received"
 
-        # Update Customer Ledger
-        last_entry = (
-            session.query(CustomerLedgerEntry)
-            .filter_by(customer_id=customer_id)
-            .order_by(CustomerLedgerEntry.date.desc(), CustomerLedgerEntry.id.desc())
-            .first()
-        )
-        prev_balance = last_entry.running_balance_cents if last_entry else 0
-        new_balance = prev_balance - amount_cents
+        payment_id = session.execute(
+            text("SELECT receive_payment(:uid, :cid, :amt, :mid, :sid, :notes);"),
+            {
+                "uid": acting_uid,
+                "cid": customer_id,
+                "amt": amount,
+                "mid": method_id,
+                "sid": sale_id,
+                "notes": pay_notes
+            }
+        ).scalar()
+        session.commit()
 
-        ledger_entry = CustomerLedgerEntry(
-            customer_id=customer_id,
-            date=now_colombo(),
-            transaction_type="PAYMENT",
-            reference_no=payment.payment_number,
-            debit_cents=0,
-            credit_cents=amount_cents,
-            running_balance_cents=new_balance,
-            user_id=user_id,
-            notes=f"Payment via {payment_method}" + (f" (Advance: {format_currency(advance_cents)})" if advance_cents > 0 else "")
-        )
-        session.add(ledger_entry)
-        session.flush()
+        payment = session.query(CustomerPayment).filter_by(payment_id=payment_id).first()
+        return payment
 
-        AuditService.log_action(
-            session=session,
-            action_type="PAYMENT_RECEIVE",
-            entity_name="CustomerPayment",
-            entity_id=payment.id,
-            reference_no=payment.payment_number,
-            new_values={"amount": amount_cents, "method": payment_method, "advance": advance_cents},
-            reason="Customer payment received",
-            user_id=user_id
-        )
+    @staticmethod
+    def record_supplier_payment(
+        session: Session,
+        supplier_id: Any,
+        amount_cents: int,
+        payment_method: str = "CASH",
+        reference_no: Optional[str] = None,
+        notes: Optional[str] = None,
+        user_id: Optional[Any] = None
+    ) -> SupplierPayment:
+        """Record supplier payment using PostgreSQL pay_supplier() stored function."""
+        if amount_cents <= 0:
+            raise ValueError("Payment amount must be greater than zero.")
+
+        current_u = AuthService.get_current_user()
+        acting_uid = user_id or (current_u.user_id if current_u else None)
+        if not acting_uid:
+            acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
+
+        method_id = session.execute(
+            text("SELECT method_id FROM payment_methods WHERE method_name ILIKE :m LIMIT 1;"),
+            {"m": (payment_method or "Cash").strip()}
+        ).scalar()
+
+        amount = Decimal(amount_cents) / Decimal(100)
+        pay_notes = notes or reference_no or "Supplier payment"
+
+        payment_id = session.execute(
+            text("SELECT pay_supplier(:uid, :sid, :amt, :mid, CURRENT_DATE, :notes);"),
+            {
+                "uid": acting_uid,
+                "sid": supplier_id,
+                "amt": amount,
+                "mid": method_id,
+                "notes": pay_notes
+            }
+        ).scalar()
+        session.commit()
+
+        payment = session.query(SupplierPayment).filter_by(supplier_payment_id=payment_id).first()
         return payment

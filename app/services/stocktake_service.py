@@ -49,7 +49,7 @@ class StocktakeService:
             # Find latest batch unit cost
             latest_batch = (
                 session.query(InventoryBatch)
-                .filter_by(product_id=p.id, status="ACTIVE")
+                .filter(InventoryBatch.product_id == p.id, InventoryBatch.current_quantity > 0)
                 .order_by(InventoryBatch.id.desc())
                 .first()
             )
@@ -173,8 +173,8 @@ class StocktakeService:
                 continue
 
             diff = item.difference_qty
-            product = item.product
-            batch = item.batch
+            product = session.query(Product).filter_by(id=item.product_id).first()
+            batch = session.query(InventoryBatch).filter_by(id=item.batch_id).first() if item.batch_id else None
 
             if diff < 0:
                 # Physical count is less than system -> Shortage
@@ -192,7 +192,7 @@ class StocktakeService:
                     # Allocate shortage across active batches FIFO
                     active_batches = (
                         session.query(InventoryBatch)
-                        .filter_by(product_id=product.id, status="ACTIVE")
+                        .filter(InventoryBatch.product_id == product.id, InventoryBatch.current_quantity > 0)
                         .order_by(InventoryBatch.received_date.asc(), InventoryBatch.id.asc())
                         .all()
                     )

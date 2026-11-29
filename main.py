@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PySide6.QtWidgets import QApplication, QMessageBox
 from PySide6.QtCore import Qt, QCoreApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from app.config.settings import APP_NAME, APP_VERSION, APP_AUTHOR, DB_PATH
-from app.database.connection import get_engine, check_database_integrity
+from app.config.settings import APP_NAME, APP_VERSION, APP_AUTHOR, DATABASE_URL
+from app.database.connection import get_engine, check_database_connectivity, check_database_integrity
 from app.database.migrations.migration_manager import init_database
 from app.ui.main_window import MainWindow
 from app.ui.theme import apply_app_theme
@@ -58,18 +58,30 @@ def main():
         sys.exit(0)
 
     try:
-        # Initialize database and default master data
+        # Verify PostgreSQL database connectivity and initialize default master data
+        if not check_database_connectivity():
+            masked_url = get_engine().url.render_as_string(hide_password=True)
+            logger.critical(f"Cannot reach PostgreSQL database at {masked_url}")
+            QMessageBox.critical(
+                None,
+                "Database Connection Error",
+                f"Unable to connect to the authoritative PostgreSQL database at:\n{masked_url}\n\n"
+                f"Please verify that PostgreSQL 18 is running locally on port 5432."
+            )
+            sys.exit(1)
+
         engine = get_engine()
         init_database(engine, seed_defaults=True)
-        # Synchronize with teammate database if present
-        from app.services.teammate_db_service import sync_with_teammate_db
-        sync_with_teammate_db(engine)
     except Exception as e:
         logger.critical(f"Failed to initialize database: {e}", exc_info=True)
+        try:
+            masked_url = get_engine().url.render_as_string(hide_password=True)
+        except Exception:
+            masked_url = "localhost:5432"
         QMessageBox.critical(
             None,
             "Database Initialization Error",
-            f"Unable to initialize local database at:\n{DB_PATH}\n\nTechnical details:\n{str(e)}"
+            f"Unable to initialize database at:\n{masked_url}\n\nTechnical details:\n{str(e)}"
         )
         sys.exit(1)
 

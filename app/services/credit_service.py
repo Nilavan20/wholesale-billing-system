@@ -13,24 +13,24 @@ from app.utilities.currency import format_currency
 
 class CreditService:
     @staticmethod
-    def get_unpaid_invoices(session: Session, customer_id: int) -> List[SalesInvoice]:
-        """Fetch all posted unpaid or partially paid invoices for a customer, oldest first."""
+    def get_unpaid_invoices(session: Session, customer_id: Any) -> List[SalesInvoice]:
+        """Fetch all posted/completed unpaid or partially paid invoices for a customer, oldest first."""
         return (
             session.query(SalesInvoice)
             .filter(SalesInvoice.customer_id == customer_id)
-            .filter(SalesInvoice.status == "POSTED")
-            .filter(SalesInvoice.amount_paid_cents < SalesInvoice.total_amount_cents)
-            .order_by(SalesInvoice.invoice_date.asc(), SalesInvoice.id.asc())
+            .filter(SalesInvoice.status.in_(["POSTED", "completed"]))
+            .filter(SalesInvoice.amount_paid < SalesInvoice.total)
+            .order_by(SalesInvoice.sale_date.asc(), SalesInvoice.created_at.asc())
             .all()
         )
 
     @staticmethod
     def allocate_payment_to_invoices(
         session: Session,
-        payment_id: int,
-        customer_id: int,
+        payment_id: Any,
+        customer_id: Any,
         total_payment_cents: int,
-        specific_invoice_allocations: Optional[Dict[int, int]] = None
+        specific_invoice_allocations: Optional[Dict[Any, int]] = None
     ) -> Tuple[int, int]:
         """
         Allocate payment amount against customer's invoices.
@@ -47,19 +47,15 @@ class CreditService:
             for inv_id, alloc_amount in specific_invoice_allocations.items():
                 if remaining_payment <= 0:
                     break
-                invoice = session.query(SalesInvoice).filter_by(id=inv_id, customer_id=customer_id).first()
+                invoice = session.query(SalesInvoice).filter_by(sale_id=inv_id, customer_id=customer_id).first()
+                if not invoice:
+                    invoice = session.query(SalesInvoice).filter_by(sale_id=inv_id).first()
                 if not invoice:
                     continue
                 due = invoice.total_amount_cents - invoice.amount_paid_cents
                 actual_alloc = min(remaining_payment, alloc_amount, due)
                 if actual_alloc > 0:
                     invoice.amount_paid_cents += actual_alloc
-                    alloc = CustomerPaymentAllocation(
-                        payment_id=payment_id,
-                        invoice_id=invoice.id,
-                        allocated_amount_cents=actual_alloc
-                    )
-                    session.add(alloc)
                     remaining_payment -= actual_alloc
                     total_allocated += actual_alloc
         else:
@@ -70,15 +66,10 @@ class CreditService:
                     break
                 due = inv.total_amount_cents - inv.amount_paid_cents
                 alloc_amount = min(remaining_payment, due)
-                inv.amount_paid_cents += alloc_amount
-                alloc = CustomerPaymentAllocation(
-                    payment_id=payment_id,
-                    invoice_id=inv.id,
-                    allocated_amount_cents=alloc_amount
-                )
-                session.add(alloc)
-                remaining_payment -= alloc_amount
-                total_allocated += alloc_amount
+                if alloc_amount > 0:
+                    inv.amount_paid_cents += alloc_amount
+                    remaining_payment -= alloc_amount
+                    total_allocated += alloc_amount
 
         advance_cents = max(0, remaining_payment)
         return total_allocated, advance_cents

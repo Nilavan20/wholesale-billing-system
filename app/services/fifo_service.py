@@ -14,9 +14,8 @@ class FIFOService:
         return (
             session.query(InventoryBatch)
             .filter(InventoryBatch.product_id == product_id)
-            .filter(InventoryBatch.status == "ACTIVE")
             .filter(InventoryBatch.remaining_qty > 0)
-            .order_by(InventoryBatch.received_date.asc(), InventoryBatch.id.asc())
+            .order_by(InventoryBatch.received_date.asc(), InventoryBatch.created_at.asc())
             .all()
         )
 
@@ -39,7 +38,6 @@ class FIFOService:
             batches = (
                 session.query(InventoryBatch)
                 .filter(InventoryBatch.id == specific_batch_id)
-                .filter(InventoryBatch.status == "ACTIVE")
                 .filter(InventoryBatch.remaining_qty > 0)
                 .all()
             )

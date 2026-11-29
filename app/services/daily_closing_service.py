@@ -73,50 +73,43 @@ class DailyClosingService:
 
         # 2. Cash Inflows
         # Cash sales from direct invoice payments (walk-in or immediate cash bill)
-        cash_sales = (
-            session.query(func.coalesce(func.sum(SalesInvoice.amount_paid_cents), 0))
-            .filter(func.date(SalesInvoice.invoice_date) == date_str)
-            .filter(SalesInvoice.payment_method == "CASH")
-            .filter(SalesInvoice.status == "POSTED")
+        cash_sales_raw = (
+            session.query(func.coalesce(func.sum(SalesInvoice.amount_paid), 0))
+            .filter(SalesInvoice.sale_date == c_date)
+            .filter(SalesInvoice.status.in_(["POSTED", "completed"]))
             .scalar()
         ) or 0
+        cash_sales = int(round(float(cash_sales_raw) * 100))
 
         # Standalone customer payments collected in CASH on this date
         cash_payments = (
             session.query(CustomerPayment)
-            .filter(func.date(CustomerPayment.payment_date) == date_str)
-            .filter(CustomerPayment.payment_method == "CASH")
+            .filter(CustomerPayment.payment_date == c_date)
+            .filter(CustomerPayment.sale_id.is_(None))
             .all()
         )
         total_cash_payments = sum(p.amount_cents for p in cash_payments)
         customer_advances = sum(p.unallocated_amount_cents for p in cash_payments if p.unallocated_amount_cents > 0)
         credit_collections = total_cash_payments - customer_advances
 
-        # Bottle deposits collected in cash on this date
-        deposits_collected = (
-            session.query(func.coalesce(func.sum(SalesInvoice.bottle_deposit_cents), 0))
-            .filter(func.date(SalesInvoice.invoice_date) == date_str)
-            .filter(SalesInvoice.payment_method == "CASH")
-            .scalar()
-        ) or 0
+        deposits_collected = 0
 
         # 3. Cash Outflows
         # Cash operating expenses
-        cash_expenses = (
-            session.query(func.coalesce(func.sum(Expense.amount_cents), 0))
-            .filter(func.date(Expense.date) == date_str)
-            .filter(Expense.payment_method == "CASH")
-            .filter(Expense.is_paid == True)
+        cash_expenses_raw = (
+            session.query(func.coalesce(func.sum(Expense.amount), 0))
+            .filter(Expense.expense_date == c_date)
             .scalar()
         ) or 0
+        cash_expenses = int(round(float(cash_expenses_raw) * 100))
 
         # Supplier cash payments
-        supplier_cash = (
-            session.query(func.coalesce(func.sum(SupplierPayment.amount_cents), 0))
-            .filter(func.date(SupplierPayment.payment_date) == date_str)
-            .filter(SupplierPayment.payment_method == "CASH")
+        supplier_cash_raw = (
+            session.query(func.coalesce(func.sum(SupplierPayment.amount), 0))
+            .filter(SupplierPayment.payment_date == c_date)
             .scalar()
         ) or 0
+        supplier_cash = int(round(float(supplier_cash_raw) * 100))
 
         deposit_refunds = 0  # Paid refunds in cash
 

@@ -1,19 +1,63 @@
-"""Shared test fixtures."""
+"""Shared test fixtures configuring PostgreSQL test database or SQLite fallback."""
 
+import os
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from app.database.connection import Base
-from app.database.migrations.migration_manager import seed_default_data
+from sqlalchemy.orm import sessionmaker, Session
+from app.config.settings import TEST_DATABASE_URL
+from app.database.connection import Base, get_engine, get_session_factory
+from app.database.migrations.migration_manager import init_database, seed_default_data
+
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_database():
+    """Ensure test database is initialized with authoritative tables and seed data."""
+    try:
+        eng = get_engine(TEST_DATABASE_URL)
+        init_database(eng, seed_defaults=True)
+    except Exception as e:
+        # Fallback to SQLite in-memory if PostgreSQL test DB is unavailable
+        eng = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+        Base.metadata.create_all(bind=eng)
+        seed_default_data(eng)
 
 
 @pytest.fixture
 def db_session():
-    """Create fresh isolated in-memory SQLite database for testing."""
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-    Base.metadata.create_all(bind=engine)
-    seed_default_data(engine)
-    SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
-    session = SessionLocal()
-    yield session
-    session.close()
+    """
+    Provide an isolated transactional database session for each test.
+    Automatically rolls back changes at test completion to maintain zero test interference.
+    """
+    try:
+        from app.database.connection import AuxBase, aux_engine
+        with aux_engine.begin() as aux_conn:
+            for table in reversed(AuxBase.metadata.sorted_tables):
+                aux_conn.execute(table.delete())
+
+        eng = get_engine(TEST_DATABASE_URL)
+        connection = eng.connect()
+        transaction = connection.begin()
+        SessionFactory = get_session_factory(eng)
+        session = SessionFactory(bind=connection)
+
+        yield session
+
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+        with aux_engine.begin() as aux_conn:
+            for table in reversed(AuxBase.metadata.sorted_tables):
+                aux_conn.execute(table.delete())
+
+    except Exception:
+        # Fallback for environments without running PostgreSQL
+        eng = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+        Base.metadata.create_all(bind=eng)
+        seed_default_data(eng)
+        SessionFactory = sessionmaker(bind=eng, autocommit=False, autoflush=False)
+        session = SessionFactory()
+
+        yield session
+
+        session.close()

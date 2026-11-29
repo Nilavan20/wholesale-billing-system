@@ -1,66 +1,217 @@
-"""Customer, Customer Category, and Delivery Route models."""
+"""Customer, Customer Group, and Area models mapped to PostgreSQL authoritative tables."""
 
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text
-from sqlalchemy.orm import relationship
-from app.database.connection import Base
-from app.database.models.base import TimestampMixin
+import uuid
+from decimal import Decimal
+from typing import Optional
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text, Numeric
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship, synonym
+from app.database.connection import Base, AuxBase, aux_engine
 from app.utilities.dates import now_colombo
 
 
-class CustomerCategory(Base, TimestampMixin):
-    __tablename__ = "customer_categories"
+class Area(Base):
+    """Delivery areas mapped to PostgreSQL areas table."""
+    __tablename__ = "areas"
 
-    name = Column(String(100), unique=True, nullable=False)
-    description = Column(Text, nullable=True)
-    customers = relationship("Customer", back_populates="category")
-
-
-class DeliveryRoute(Base, TimestampMixin):
-    __tablename__ = "delivery_routes"
-
-    name = Column(String(100), unique=True, nullable=False)
-    code = Column(String(20), unique=True, nullable=True)
-    description = Column(Text, nullable=True)
-    customers = relationship("Customer", back_populates="delivery_route")
-
-
-class Customer(Base, TimestampMixin):
-    __tablename__ = "customers"
-
-    code = Column(String(30), unique=True, nullable=False, index=True)
-    name = Column(String(150), nullable=False, index=True)
-    business_name = Column(String(150), nullable=True)
-    phone = Column(String(50), nullable=False, index=True)
-    alt_phone = Column(String(50), nullable=True)
-    email = Column(String(100), nullable=True)
-    address = Column(Text, nullable=True)
-    area = Column(String(100), nullable=True, index=True)
-    delivery_route_id = Column(Integer, ForeignKey("delivery_routes.id"), nullable=True)
-    category_id = Column(Integer, ForeignKey("customer_categories.id"), nullable=True)
-    credit_limit_cents = Column(Integer, default=5000000, nullable=False)  # Rs. 50,000.00
-    credit_period_days = Column(Integer, default=30, nullable=False)
-    opening_balance_cents = Column(Integer, default=0, nullable=False)    # Positive = customer owes us
-    notes = Column(Text, nullable=True)
+    area_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    area_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
 
-    category = relationship("CustomerCategory", back_populates="customers")
-    delivery_route = relationship("DeliveryRoute", back_populates="customers")
+    id = synonym("area_id")
+    name = synonym("area_name")
+    customers = relationship("Customer", back_populates="area_rel")
+
+    @property
+    def code(self) -> str:
+        return str(self.area_id)[:8].upper()
+
+
+DeliveryRoute = Area
+
+
+class CustomerGroup(Base):
+    """Customer groups mapped to PostgreSQL customer_groups table."""
+    __tablename__ = "customer_groups"
+
+    group_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    group_name = Column(String(100), unique=True, nullable=False)
+    batch_rule = Column(String(10), default="oldest", nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+
+    id = synonym("group_id")
+    name = synonym("group_name")
+    customers = relationship("Customer", back_populates="group_rel")
+
+
+CustomerCategory = CustomerGroup
+
+
+class Customer(Base):
+    """Customer master mapped to PostgreSQL customers table."""
+    __tablename__ = "customers"
+
+    customer_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column("customer_name", String(200), nullable=False, index=True)
+    phone = Column(String(30), nullable=True, index=True)
+    address = Column(Text, nullable=True)
+    area_id = Column(UUID(as_uuid=True), ForeignKey("areas.area_id"), nullable=True)
+    credit_limit = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    balance = Column(Numeric(14, 2), default=Decimal("0.00"), nullable=False)  # positive = owes us, negative = we owe customer
+    group_id = Column(UUID(as_uuid=True), ForeignKey("customer_groups.group_id"), nullable=True)
+    notes = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=now_colombo, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=now_colombo, onupdate=now_colombo, nullable=False)
+
+    area_rel = relationship("Area", back_populates="customers")
+    group_rel = relationship("CustomerGroup", back_populates="customers")
+
     invoices = relationship("SalesInvoice", back_populates="customer")
     payments = relationship("CustomerPayment", back_populates="customer")
     ledger_entries = relationship("CustomerLedgerEntry", back_populates="customer")
-    bottle_ledger_entries = relationship("CustomerBottleLedger", back_populates="customer")
-    special_prices = relationship("CustomerPrice", back_populates="customer")
+
+    @property
+    def bottle_ledger_entries(self):
+        from app.database.models.bottle import CustomerBottleLedger
+        from sqlalchemy.orm import object_session
+        s = object_session(self)
+        if s:
+            return s.query(CustomerBottleLedger).filter_by(customer_id=str(self.id)).order_by(CustomerBottleLedger.id.asc()).all()
+        return []
+
+    id = synonym("customer_id")
+    customer_name = synonym("name")
+
+    def __init__(self, **kwargs):
+        super().__init__()
+        self.customer_id = kwargs.pop("customer_id", None) or uuid.uuid4()
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
+    @property
+    def code(self) -> str:
+        if hasattr(self, "_code") and self._code:
+            return self._code
+        return str(self.customer_id)[:8].upper()
+
+    @code.setter
+    def code(self, val: str):
+        self._code = val
+
+    @property
+    def area(self) -> Optional[str]:
+        return self.area_rel.area_name if self.area_rel else None
+
+    @property
+    def area_name(self) -> Optional[str]:
+        return self.area_rel.area_name if self.area_rel else None
+
+    @property
+    def delivery_route(self) -> Optional[Area]:
+        return self.area_rel
+
+    @property
+    def delivery_route_id(self):
+        return self.area_id
+
+    @delivery_route_id.setter
+    def delivery_route_id(self, val):
+        self.area_id = val
+
+    @property
+    def category(self) -> Optional[CustomerGroup]:
+        return self.group_rel
+
+    @property
+    def category_id(self):
+        return self.group_id
+
+    @category_id.setter
+    def category_id(self, val):
+        self.group_id = val
+
+    @property
+    def credit_limit_cents(self) -> int:
+        return int(round(float(self.credit_limit or 0) * 100))
+
+    @credit_limit_cents.setter
+    def credit_limit_cents(self, cents: int):
+        self.credit_limit = Decimal(cents) / Decimal(100)
+
+    @property
+    def balance_cents(self) -> int:
+        return int(round(float(self.balance or 0) * 100))
+
+    @balance_cents.setter
+    def balance_cents(self, cents: int):
+        self.balance = Decimal(cents) / Decimal(100)
+
+    @property
+    def opening_balance_cents(self) -> int:
+        return 0
+
+    @opening_balance_cents.setter
+    def opening_balance_cents(self, val: int):
+        pass
+
+    @property
+    def credit_period_days(self) -> int:
+        return 30
+
+    @credit_period_days.setter
+    def credit_period_days(self, val: int):
+        pass
+
+    @property
+    def business_name(self) -> Optional[str]:
+        return self.customer_name
+
+    @business_name.setter
+    def business_name(self, val: Optional[str]):
+        pass
+
+    @property
+    def alt_phone(self) -> Optional[str]:
+        return None
+
+    @alt_phone.setter
+    def alt_phone(self, val: Optional[str]):
+        pass
+
+    @property
+    def email(self) -> Optional[str]:
+        return None
+
+    @email.setter
+    def email(self, val: Optional[str]):
+        pass
+
+    @property
+    def special_prices(self):
+        from app.database.connection import get_db_session
+        with get_db_session() as s:
+            return s.query(CustomerPrice).filter_by(customer_id=str(self.customer_id)).all()
 
 
-class CustomerPrice(Base, TimestampMixin):
+class CustomerPrice(AuxBase):
+    """Customer-specific agreed product pricing."""
     __tablename__ = "customer_prices"
 
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
-    packaging_unit_id = Column(Integer, ForeignKey("packaging_units.id"), nullable=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    customer_id = Column(String(50), nullable=False, index=True)
+    product_id = Column(String(50), nullable=False, index=True)
+    packaging_unit_id = Column(String(50), nullable=True)
     agreed_price_cents = Column(Integer, nullable=False)
     effective_date = Column(DateTime, default=now_colombo, nullable=False)
     notes = Column(String(255), nullable=True)
 
-    customer = relationship("Customer", back_populates="special_prices")
-    product = relationship("Product")
+    @property
+    def product(self):
+        from app.database.connection import get_db_session
+        from app.database.models.product import Product
+        with get_db_session() as s:
+            return s.query(Product).filter_by(type_id=self.product_id).first()
+
+
+AuxBase.metadata.create_all(aux_engine)

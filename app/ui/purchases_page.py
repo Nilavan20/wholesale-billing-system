@@ -59,7 +59,6 @@ class PurchasesPage(QWidget):
         with get_db_session() as session:
             purchases = (
                 session.query(PurchaseInvoice)
-                .join(Supplier, Supplier.id == PurchaseInvoice.supplier_id)
                 .order_by(PurchaseInvoice.purchase_date.desc(), PurchaseInvoice.id.desc())
                 .all()
             )
@@ -67,7 +66,8 @@ class PurchasesPage(QWidget):
             for row, p in enumerate(purchases):
                 self.table_purchases.setItem(row, 0, QTableWidgetItem(p.purchase_number))
                 self.table_purchases.setItem(row, 1, QTableWidgetItem(str(p.purchase_date.strftime("%Y-%m-%d"))))
-                self.table_purchases.setItem(row, 2, QTableWidgetItem(p.supplier.name))
+                supplier_name = p.supplier.name if p.supplier else "N/A"
+                self.table_purchases.setItem(row, 2, QTableWidgetItem(supplier_name))
                 self.table_purchases.setItem(row, 3, QTableWidgetItem(format_currency(p.total_amount_cents)))
                 self.table_purchases.setItem(row, 4, QTableWidgetItem(format_currency(p.amount_paid_cents)))
                 self.table_purchases.setItem(row, 5, QTableWidgetItem(p.payment_method))
