@@ -26,11 +26,6 @@ class BottleService:
         for inv in session.query(BottleInventory).all():
             counts[inv.state] = inv.quantity
 
-        # Overlay any physical snapshot state overrides from BottleInventory
-        from app.database.models.bottle import BottleInventory
-        for inv in session.query(BottleInventory).all():
-            counts[inv.state] = inv.quantity
-
         return counts
 
     @staticmethod
@@ -75,8 +70,7 @@ class BottleService:
 
         session.flush()
 
-        current_u = AuthService.get_current_user()
-        acting_uid = user_id or (current_u.user_id if current_u else None)
+        acting_uid = user_id or AuthService.get_current_user_id()
         if not acting_uid:
             acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager', 'employee') LIMIT 1;")
 
@@ -144,8 +138,7 @@ class BottleService:
 
         # Sync to PostgreSQL customer_containers
         try:
-            current_u = AuthService.get_current_user()
-            acting_uid = user_id or (current_u.user_id if current_u else None)
+            acting_uid = user_id or AuthService.get_current_user_id()
             if not acting_uid:
                 acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager', 'employee') LIMIT 1;")
 

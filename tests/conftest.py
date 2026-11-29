@@ -2,10 +2,10 @@
 
 import os
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, Session
 from app.config.settings import TEST_DATABASE_URL
-from app.database.connection import Base, get_engine, get_session_factory
+from app.database.connection import Base, get_engine, get_session_factory, AppSession
 from app.database.migrations.migration_manager import init_database, seed_default_data
 
 
@@ -37,8 +37,15 @@ def db_session():
         eng = get_engine(TEST_DATABASE_URL)
         connection = eng.connect()
         transaction = connection.begin()
-        SessionFactory = get_session_factory(eng)
-        session = SessionFactory(bind=connection)
+
+        session = AppSession(bind=connection, join_transaction_mode="create_savepoint")
+        nested = connection.begin_nested()
+
+        @event.listens_for(session, "after_transaction_end")
+        def restart_savepoint(sess, trans):
+            nonlocal nested
+            if not nested.is_active:
+                nested = connection.begin_nested()
 
         yield session
 

@@ -95,7 +95,9 @@ class CreditService:
 
         for inv in invoices:
             due = inv.total_amount_cents - inv.amount_paid_cents
-            due_date = inv.due_date or inv.invoice_date.date()
+            due_date = inv.due_date if hasattr(inv, "due_date") and inv.due_date else getattr(inv, "sale_date", today)
+            if hasattr(due_date, "date"):
+                due_date = due_date.date()
             days_overdue = (today - due_date).days
 
             if days_overdue <= 0:

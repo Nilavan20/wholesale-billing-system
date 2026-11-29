@@ -174,6 +174,84 @@ def seed_postgresql_defaults(eng: Engine) -> None:
     logger.info("Authoritative PostgreSQL database initialization complete.")
 
 
+def seed_sqlite_defaults(eng: Engine) -> None:
+    """Populate default master data for fallback SQLite test environments."""
+    from sqlalchemy.orm import Session
+    from app.database.models.product import ProductCategory, PackagingUnit, ParentProduct, Product
+    from app.database.models.auth import User
+    from app.database.models.payment import PaymentMethod
+
+    with Session(bind=eng) as session:
+        # 1. Admin user
+        admin = session.query(User).filter_by(username="admin").first()
+        if not admin:
+            admin = User(
+                username="admin",
+                full_name="Business Owner",
+                pin_hash=hash_password("1234"),
+                role="owner",
+                is_active=True
+            )
+            session.add(admin)
+
+        # 2. Category
+        cat = session.query(ProductCategory).first()
+        if not cat:
+            cat = ProductCategory(category_name="குடிநீர் Water", is_active=True)
+            session.add(cat)
+            session.flush()
+
+        # 3. Units
+        unit_b = session.query(PackagingUnit).filter_by(name="bottle").first()
+        if not unit_b:
+            unit_b = PackagingUnit(unit_name="bottle", is_active=True)
+            session.add(unit_b)
+        unit_c = session.query(PackagingUnit).filter_by(name="can").first()
+        if not unit_c:
+            unit_c = PackagingUnit(unit_name="can", is_active=True)
+            session.add(unit_c)
+        session.flush()
+
+        # 4. Parent Product
+        parent_p = session.query(ParentProduct).first()
+        if not parent_p:
+            parent_p = ParentProduct(category_id=cat.category_id, product_name="Pure Life Mineral Water", is_active=True)
+            session.add(parent_p)
+            session.flush()
+
+        # 5. Default Products
+        default_types = [
+            ("500ml Bottle", "W0500", "500 ml", unit_b.unit_id, 20, Decimal("60.00"), False),
+            ("1L Bottle", "W1000", "1 L", unit_b.unit_id, 20, Decimal("90.00"), False),
+            ("1.5L Bottle", "W1500", "1.5 L", unit_b.unit_id, 20, Decimal("120.00"), False),
+            ("5L Bottle", "W5000", "5 L", unit_b.unit_id, 15, Decimal("250.00"), False),
+            ("19L Polycarbonate Can", "W19000", "19 L", unit_c.unit_id, 10, Decimal("300.00"), True),
+        ]
+        for tname, sku, bsize, uid, low, price, ret in default_types:
+            p = session.query(Product).filter_by(code=sku).first()
+            if not p:
+                p = Product(
+                    product_id=parent_p.product_id,
+                    name=tname,
+                    code=sku,
+                    bottle_size=bsize,
+                    unit_id=uid,
+                    low_stock_limit=low,
+                    default_selling_price=price,
+                    is_returnable_container=ret,
+                    is_active=True
+                )
+                session.add(p)
+
+        # 6. Payment Methods
+        for m_name in ["CASH", "CHEQUE", "BANK_TRANSFER", "CREDIT", "OTHER"]:
+            pm = session.query(PaymentMethod).filter_by(method_name=m_name).first()
+            if not pm:
+                session.add(PaymentMethod(method_name=m_name, is_active=True))
+
+        session.commit()
+
+
 def seed_default_data(engine: Optional[Engine] = None) -> None:
     """Populate default master data."""
     eng = engine or get_engine()

@@ -307,6 +307,7 @@ class PurchaseService:
                 reason=reason or "Deactivated supplier with purchase history",
                 user_id=user_id
             )
+            session.commit()
             return {
                 "action": "DEACTIVATED",
                 "message": f"Supplier '{supplier.name}' has purchase history. It has been deactivated."
@@ -322,6 +323,7 @@ class PurchaseService:
                 reason=reason or "Permanently deleted unused supplier",
                 user_id=user_id
             )
+            session.commit()
             return {
                 "action": "DELETED",
                 "message": f"Supplier '{s_name}' had no purchase history and has been permanently removed."

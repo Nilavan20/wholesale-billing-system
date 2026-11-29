@@ -58,11 +58,11 @@ class BackupService:
             dest_file = target_dir / filename
 
             # Parse database parameters
-            db_name = eng.url.database or "wholesale_billing_dev"
-            db_user = eng.url.username or "wholesale_app"
-            db_pass = eng.url.password or "wholesale_secure_pass_2026"
-            db_host = eng.url.host or "localhost"
-            db_port = str(eng.url.port or 5432)
+            db_name = eng.url.database or os.environ.get("DB_NAME", "wholesale_billing_dev")
+            db_user = eng.url.username or os.environ.get("DB_USER", "wholesale_app")
+            db_pass = eng.url.password or os.environ.get("DB_PASSWORD", "")
+            db_host = eng.url.host or os.environ.get("DB_HOST", "localhost")
+            db_port = str(eng.url.port or os.environ.get("DB_PORT", 5432))
 
             pg_dump_bin = PG_DUMP_PATH if Path(PG_DUMP_PATH).exists() else "pg_dump"
 
@@ -129,8 +129,40 @@ class BackupService:
         return backups
 
     @staticmethod
-    def restore_backup(backup_file: Path) -> bool:
-        """Restore database from backup file."""
+    def clean_old_backups(retention_days: int = 30, keep_minimum: int = 5, target_dir: Optional[Path] = None) -> int:
+        """
+        Delete backups older than retention_days, ensuring at least keep_minimum backups remain.
+        Returns the number of deleted backup files.
+        """
+        d = Path(target_dir) if target_dir else BackupService.get_configured_backup_dir()
+        if not d.exists():
+            return 0
+
+        backups = BackupService.list_backups(d)
+        if len(backups) <= keep_minimum:
+            return 0
+
+        cutoff = datetime.now().timestamp() - (retention_days * 86400)
+        deleted_count = 0
+
+        # Protect the newest keep_minimum backups
+        candidates_to_prune = backups[keep_minimum:]
+        for b in candidates_to_prune:
+            if b["modified_at"].timestamp() < cutoff:
+                try:
+                    p = Path(b["path"])
+                    if p.exists():
+                        p.unlink()
+                        deleted_count += 1
+                        logger.info(f"Purged expired backup: {p.name}")
+                except Exception as e:
+                    logger.warning(f"Could not purge backup {b['filename']}: {e}")
+
+        return deleted_count
+
+    @staticmethod
+    def restore_backup(backup_file: Path, target_db: Optional[str] = None) -> bool:
+        """Restore database from backup file into current or isolated target_db."""
         if not backup_file.exists():
             raise FileNotFoundError(f"Backup file not found: {backup_file}")
 
@@ -138,11 +170,11 @@ class BackupService:
         is_postgres = str(eng.url).startswith("postgresql")
 
         if is_postgres:
-            db_name = eng.url.database or "wholesale_billing_dev"
-            db_user = eng.url.username or "wholesale_app"
-            db_pass = eng.url.password or "wholesale_secure_pass_2026"
-            db_host = eng.url.host or "localhost"
-            db_port = str(eng.url.port or 5432)
+            db_name = target_db or eng.url.database or os.environ.get("DB_NAME", "wholesale_billing_dev")
+            db_user = eng.url.username or os.environ.get("DB_USER", "wholesale_app")
+            db_pass = eng.url.password or os.environ.get("DB_PASSWORD", "")
+            db_host = eng.url.host or os.environ.get("DB_HOST", "localhost")
+            db_port = str(eng.url.port or os.environ.get("DB_PORT", 5432))
 
             pg_restore_bin = PG_RESTORE_PATH if Path(PG_RESTORE_PATH).exists() else "pg_restore"
 
@@ -154,6 +186,8 @@ class BackupService:
                 "-d", db_name,
                 "--clean",
                 "--if-exists",
+                "--no-owner",
+                "--no-acl",
                 "-v",
                 str(backup_file)
             ]
@@ -161,10 +195,11 @@ class BackupService:
             env = os.environ.copy()
             env["PGPASSWORD"] = db_pass
 
-            logger.info(f"Restoring database from {backup_file}...")
+            logger.info(f"Restoring database '{db_name}' from {backup_file}...")
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
             logger.info(f"Restore output: {result.stdout} {result.stderr}")
-            return result.returncode == 0
+            # pg_restore returns 0 on complete success, 1 on non-fatal warnings
+            return result.returncode in (0, 1)
         else:
             shutil.copy2(str(backup_file), str(DB_PATH))
             return True

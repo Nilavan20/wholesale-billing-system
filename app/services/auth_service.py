@@ -5,7 +5,7 @@ import json
 import uuid
 from datetime import timedelta, datetime
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.database.models.auth import User
@@ -23,6 +23,7 @@ LOCKOUT_MINUTES = 5
 
 class AuthService:
     _current_user: Optional[User] = None
+    _cached_user_id: Optional[Any] = None
     _current_session_id: Optional[uuid.UUID] = None
     _screen_locked: bool = False
 
@@ -45,8 +46,34 @@ class AuthService:
         return cls._current_user
 
     @classmethod
+    def get_current_user_id(cls) -> Optional[Any]:
+        if cls._cached_user_id:
+            return cls._cached_user_id
+        if cls._current_user is not None:
+            if "user_id" in cls._current_user.__dict__:
+                cls._cached_user_id = cls._current_user.__dict__["user_id"]
+                return cls._cached_user_id
+            try:
+                uid = cls._current_user.user_id
+                cls._cached_user_id = uid
+                return uid
+            except Exception:
+                pass
+        return None
+
+    @classmethod
     def set_current_user(cls, user: Optional[User]) -> None:
         cls._current_user = user
+        if user is not None:
+            if "user_id" in user.__dict__:
+                cls._cached_user_id = user.__dict__["user_id"]
+            else:
+                try:
+                    cls._cached_user_id = user.user_id
+                except Exception:
+                    pass
+        else:
+            cls._cached_user_id = None
 
     @classmethod
     def get_current_session_id(cls) -> Optional[uuid.UUID]:

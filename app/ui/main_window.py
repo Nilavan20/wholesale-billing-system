@@ -2,9 +2,9 @@
 
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
-    QStackedWidget, QLabel, QFrame, QButtonGroup, QScrollArea
+    QStackedWidget, QLabel, QFrame, QButtonGroup, QScrollArea, QApplication
 )
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QTimer, QEvent
 from PySide6.QtGui import QIcon, QFont
 from app.config.settings import APP_NAME, APP_VERSION
 from app.database.connection import get_db_session
@@ -189,6 +189,17 @@ class MainWindow(QMainWindow):
         content_layout.addWidget(self.pages_stack)
         main_h_layout.addWidget(content_area)
 
+        # Inactivity auto-lock timer (default: 10 minutes)
+        self.idle_timeout_ms = 10 * 60 * 1000
+        self.idle_timer = QTimer(self)
+        self.idle_timer.setInterval(self.idle_timeout_ms)
+        self.idle_timer.timeout.connect(self.on_idle_timeout)
+        self.idle_timer.start()
+
+        app = QApplication.instance()
+        if app:
+            app.installEventFilter(self)
+
         # Keyboard shortcuts
         QShortcut(QKeySequence("F1"), self, lambda: self.navigate_to("sales"))
         QShortcut(QKeySequence("F2"), self, lambda: self.navigate_to("stock"))
@@ -314,8 +325,25 @@ class MainWindow(QMainWindow):
             if user:
                 self.lbl_user.setText(f"👤 {user.full_name} ({user.role})")
 
+    def eventFilter(self, obj, event):
+        """Reset the inactivity auto-lock timer on any user keyboard/mouse activity."""
+        if event.type() in (
+            QEvent.MouseMove, QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+            QEvent.KeyPress, QEvent.KeyRelease, QEvent.Wheel, QEvent.TouchBegin
+        ):
+            if hasattr(self, "idle_timer") and self.idle_timer.isActive():
+                self.idle_timer.start()
+        return super().eventFilter(obj, event)
+
+    def on_idle_timeout(self):
+        """Automatically lock screen after period of inactivity."""
+        if not AuthService.is_screen_locked() and self.isVisible():
+            self.action_lock_screen()
+
     def action_lock_screen(self):
         """Quick lock screen for security; modal overlay prevents any unauthorized interactions."""
+        if hasattr(self, "idle_timer"):
+            self.idle_timer.stop()
         AuthService.lock_screen()
         # Disable interaction on the underlying main application while locked
         self.centralWidget().setEnabled(False)
@@ -324,6 +352,8 @@ class MainWindow(QMainWindow):
             dlg.exec()
         finally:
             self.centralWidget().setEnabled(True)
+            if hasattr(self, "idle_timer"):
+                self.idle_timer.start()
             curr = AuthService.get_current_user()
             if curr:
                 self.lbl_user.setText(f"👤 {curr.full_name} ({curr.role})")

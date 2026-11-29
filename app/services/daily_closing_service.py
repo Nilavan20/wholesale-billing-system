@@ -3,7 +3,7 @@
 import json
 from datetime import date, datetime, time
 from typing import Dict, Any, List, Optional
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from app.database.models.operations import DailyCashClosing, Expense
 from app.database.models.sales import SalesInvoice
@@ -39,6 +39,36 @@ class DailyClosingService:
             if val_rs_str in DENOM_MAP and count > 0:
                 total_cents += int(count) * DENOM_MAP[val_rs_str]
         return total_cents
+
+    @staticmethod
+    def get_daily_user_summary(session: Session, summary_date: Optional[date] = None) -> List[Dict[str, Any]]:
+        """Fetch per-person sales, collections, and corrections from PostgreSQL v_daily_user_summary."""
+        s_date = summary_date or today_colombo()
+        results = []
+        try:
+            rows = session.execute(
+                text("""
+                    SELECT person, user_role, bills_made, sales_total, cash_received, corrections
+                    FROM v_daily_user_summary
+                    WHERE day = :s_date
+                    ORDER BY sales_total DESC, person ASC
+                """),
+                {"s_date": s_date}
+            ).fetchall()
+            for r in rows:
+                results.append({
+                    "person": str(r[0]),
+                    "role": str(r[1]).capitalize(),
+                    "bills_made": int(r[2] or 0),
+                    "sales_total": float(r[3] or 0.0),
+                    "sales_total_display": f"Rs. {float(r[3] or 0.0):,.2f}",
+                    "cash_received": float(r[4] or 0.0),
+                    "cash_received_display": f"Rs. {float(r[4] or 0.0):,.2f}",
+                    "corrections": int(r[5] or 0),
+                })
+        except Exception as e:
+            pass
+        return results
 
     @staticmethod
     def calculate_daily_summary(
@@ -91,6 +121,25 @@ class DailyClosingService:
         total_cash_payments = sum(p.amount_cents for p in cash_payments)
         customer_advances = sum(p.unallocated_amount_cents for p in cash_payments if p.unallocated_amount_cents > 0)
         credit_collections = total_cash_payments - customer_advances
+
+        # Reconcile directly with PostgreSQL payments table
+        try:
+            pg_res = session.execute(text("""
+                SELECT
+                    COALESCE(SUM(CASE WHEN sale_id IS NOT NULL THEN amount ELSE 0 END), 0) AS bill_payments,
+                    COALESCE(SUM(CASE WHEN sale_id IS NULL THEN amount ELSE 0 END), 0) AS debt_payments
+                FROM payments
+                WHERE payment_date = :c_date
+            """), {"c_date": c_date}).fetchone()
+            if pg_res:
+                pg_bill = int(round(float(pg_res[0]) * 100))
+                pg_debt = int(round(float(pg_res[1]) * 100))
+                if pg_bill > cash_sales:
+                    cash_sales = pg_bill
+                if pg_debt > credit_collections:
+                    credit_collections = pg_debt
+        except Exception:
+            pass
 
         deposits_collected = 0
 

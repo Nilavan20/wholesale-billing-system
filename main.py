@@ -8,9 +8,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtGui import QIcon
 from PySide6.QtCore import Qt, QCoreApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from app.config.settings import APP_NAME, APP_VERSION, APP_AUTHOR, DATABASE_URL
+from app.config.settings import APP_NAME, APP_VERSION, APP_AUTHOR, DATABASE_URL, ASSETS_DIR
 from app.database.connection import get_engine, check_database_connectivity, check_database_integrity
 from app.database.migrations.migration_manager import init_database
 from app.ui.main_window import MainWindow
@@ -42,6 +43,13 @@ def main():
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName(APP_AUTHOR)
+
+    # Set application icon
+    icon_path = ASSETS_DIR / "icon.ico"
+    if not icon_path.exists():
+        icon_path = ASSETS_DIR / "icon.png"
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
 
     # Apply unified light theme and high-contrast palette across entire application
     apply_app_theme(app)

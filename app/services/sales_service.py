@@ -59,8 +59,19 @@ class SalesService:
             raise ValueError("An invoice must contain at least one item.")
 
         # Determine acting user ID
-        current_u = AuthService.get_current_user()
-        acting_uid = user_id or (current_u.user_id if current_u else None)
+        acting_uid = user_id or AuthService.get_current_user_id()
+        if acting_uid:
+            try:
+                import uuid as _uuid
+                if isinstance(acting_uid, str):
+                    _uuid.UUID(acting_uid)
+                elif isinstance(acting_uid, _uuid.UUID):
+                    pass
+                else:
+                    acting_uid = None
+            except Exception:
+                acting_uid = None
+
         if not acting_uid:
             acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
 
@@ -178,18 +189,48 @@ class SalesService:
         if type_19l:
             cans_delivered = sum(it["quantity"] for it in p_items if it["type_id"] == str(type_19l))
             if cans_delivered > 0 or empty_19l_returned > 0:
+                # Keep physical 7-state bottle inventory in sync
+                from app.services.bottle_service import BottleService
+                from app.config.constants import BottleState, BottleMovementType
+                if cans_delivered > 0:
+                    try:
+                        BottleService.move_bottles(
+                            session=session,
+                            from_state=BottleState.FULL_AVAILABLE,
+                            to_state=BottleState.HELD_BY_CUSTOMERS,
+                            quantity=cans_delivered,
+                            movement_type=BottleMovementType.DELIVERY_FULL,
+                            customer_id=target_customer_id,
+                            invoice_id=sale_id,
+                            user_id=acting_uid
+                        )
+                    except Exception:
+                        pass
+                if empty_19l_returned > 0:
+                    try:
+                        BottleService.move_bottles(
+                            session=session,
+                            from_state=BottleState.HELD_BY_CUSTOMERS,
+                            to_state=BottleState.EMPTY_AVAILABLE,
+                            quantity=empty_19l_returned,
+                            movement_type=BottleMovementType.RETURN_EMPTY,
+                            customer_id=target_customer_id,
+                            invoice_id=sale_id,
+                            user_id=acting_uid
+                        )
+                    except Exception:
+                        pass
+
                 try:
-                    session.execute(
-                        text("SELECT record_container_movement(:uid, :cid, :tid, :given, :ret, :sid, :notes);"),
-                        {
-                            "uid": acting_uid,
-                            "cid": target_customer_id,
-                            "tid": type_19l,
-                            "given": cans_delivered,
-                            "ret": empty_19l_returned,
-                            "sid": sale_id,
-                            "notes": f"Sale container movement for invoice #{sale_id}"
-                        }
+                    BottleService.record_customer_bottle_movement(
+                        session=session,
+                        customer_id=target_customer_id,
+                        full_issued=cans_delivered,
+                        empty_returned=empty_19l_returned,
+                        invoice_id=sale_id,
+                        movement_type="DELIVERY",
+                        notes=f"Sale container movement #{sale_id}",
+                        user_id=acting_uid
                     )
                 except Exception:
                     pass
@@ -263,8 +304,7 @@ class SalesService:
         if not reason or not reason.strip():
             raise ValueError("A clear reason is required to cancel an invoice.")
 
-        current_u = AuthService.get_current_user()
-        acting_uid = user_id or (current_u.user_id if current_u else None)
+        acting_uid = user_id or AuthService.get_current_user_id()
         if not acting_uid:
             acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
 
@@ -293,8 +333,7 @@ class SalesService:
         if not reason or not reason.strip():
             raise ValueError("A clear reason is required for a return.")
 
-        current_u = AuthService.get_current_user()
-        acting_uid = user_id or (current_u.user_id if current_u else None)
+        acting_uid = user_id or AuthService.get_current_user_id()
         if not acting_uid:
             acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
 

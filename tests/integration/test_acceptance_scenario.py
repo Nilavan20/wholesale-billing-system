@@ -18,15 +18,9 @@ from app.services.accounting_service import AccountingService
 
 
 @pytest.fixture
-def test_db():
-    """In-memory SQLite database for deterministic acceptance testing."""
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-    Base.metadata.create_all(bind=engine)
-    seed_default_data(engine)
-    SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
-    session = SessionLocal()
-    yield session
-    session.close()
+def test_db(db_session):
+    """Authoritative isolated PostgreSQL database session for deterministic acceptance testing."""
+    yield db_session
 
 
 def test_mandatory_acceptance_scenario(test_db):

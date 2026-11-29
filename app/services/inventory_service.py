@@ -96,8 +96,7 @@ class InventoryService:
                 raise ValueError(f"Product or Product Type ID {product_id} not found.")
 
         # Determine acting user ID
-        current_u = AuthService.get_current_user()
-        acting_uid = user_id or (current_u.user_id if current_u else None)
+        acting_uid = user_id or AuthService.get_current_user_id()
         if not acting_uid:
             acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
 
@@ -162,8 +161,7 @@ class InventoryService:
         else:
             raise ValueError(f"Unknown adjustment type: {adjustment_type}")
 
-        current_u = AuthService.get_current_user()
-        acting_uid = user_id or (current_u.user_id if current_u else None)
+        acting_uid = user_id or AuthService.get_current_user_id()
         if not acting_uid:
             acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
 

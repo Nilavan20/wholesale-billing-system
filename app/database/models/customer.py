@@ -6,6 +6,7 @@ from typing import Optional
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text, Numeric
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, synonym
+from sqlalchemy.ext.hybrid import hybrid_property
 from app.database.connection import Base, AuxBase, aux_engine
 from app.utilities.dates import now_colombo
 
@@ -22,9 +23,14 @@ class Area(Base):
     name = synonym("area_name")
     customers = relationship("Customer", back_populates="area_rel")
 
-    @property
+    @hybrid_property
     def code(self) -> str:
         return str(self.area_id)[:8].upper()
+
+    @code.expression
+    def code(cls):
+        from sqlalchemy import func, cast, String
+        return func.upper(func.substr(cast(cls.area_id, String), 1, 8))
 
 
 DeliveryRoute = Area
@@ -89,7 +95,7 @@ class Customer(Base):
         for k, v in kwargs.items():
             setattr(self, k, v)
 
-    @property
+    @hybrid_property
     def code(self) -> str:
         if hasattr(self, "_code") and self._code:
             return self._code
@@ -98,6 +104,11 @@ class Customer(Base):
     @code.setter
     def code(self, val: str):
         self._code = val
+
+    @code.expression
+    def code(cls):
+        from sqlalchemy import func, cast, String
+        return func.upper(func.substr(cast(cls.customer_id, String), 1, 8))
 
     @property
     def area(self) -> Optional[str]:

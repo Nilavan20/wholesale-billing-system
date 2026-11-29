@@ -35,6 +35,11 @@ class StockPage(QWidget):
         top_bar.addLayout(header_text)
         top_bar.addStretch()
 
+        self.btn_receive = QPushButton(t("btn_receive_stock", "+ Receive Stock"))
+        self.btn_receive.setStyleSheet("background-color: #0284C7; color: white; font-weight: bold; border-radius: 6px; padding: 6px 12px;")
+        self.btn_receive.clicked.connect(self.action_receive_stock)
+        top_bar.addWidget(self.btn_receive)
+
         self.btn_adjust = QPushButton("+ Adjust Stock")
         self.btn_adjust.clicked.connect(self.action_adjust_stock)
         top_bar.addWidget(self.btn_adjust)
@@ -196,6 +201,12 @@ class StockPage(QWidget):
                     btn_box.addWidget(btn_react)
 
                 self.table_products.setCellWidget(row, 7, btn_frame)
+
+    def action_receive_stock(self):
+        from app.ui.dialogs.receive_stock_dialog import ReceiveStockDialog
+        dlg = ReceiveStockDialog(self)
+        if dlg.exec():
+            self.load_stock_data()
 
     def action_adjust_stock(self):
         dlg = StockAdjustmentDialog(self)

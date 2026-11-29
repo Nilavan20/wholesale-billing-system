@@ -222,6 +222,20 @@ class DailyClosingPage(QWidget):
         content_layout.addWidget(right_frame, 5)
         main_layout.addLayout(content_layout)
 
+        # Staff Activity Table (PostgreSQL v_daily_user_summary)
+        self.lbl_staff = QLabel(t("staff_daily_summary", "Staff Activity & Sales Summary (End of Day)"))
+        self.lbl_staff.setStyleSheet("font-size: 15px; font-weight: bold; color: #334155; margin-top: 10px;")
+        main_layout.addWidget(self.lbl_staff)
+
+        self.table_staff = QTableWidget()
+        self.table_staff.setColumnCount(6)
+        self.table_staff.setHorizontalHeaderLabels([
+            "Staff Member", "Role", "Bills Made", "Sales Total", "Cash Collected", "Corrections (Fixes)"
+        ])
+        self.table_staff.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table_staff.setMinimumHeight(120)
+        main_layout.addWidget(self.table_staff)
+
         # Bottom Past Closings Table
         self.lbl_hist = QLabel(t("recent_closings_history", "Recent Daily Closings History"))
         self.lbl_hist.setStyleSheet("font-size: 15px; font-weight: bold; color: #334155; margin-top: 10px;")
@@ -267,6 +281,17 @@ class DailyClosingPage(QWidget):
                 self.spin_opening_cash.setValue(float(from_cents(summary["opening_cash_cents"])))
 
             self.current_summary = summary
+
+            # Load staff daily summary from PostgreSQL v_daily_user_summary
+            staff_summary = DailyClosingService.get_daily_user_summary(session, c_date)
+            self.table_staff.setRowCount(len(staff_summary))
+            for row, s in enumerate(staff_summary):
+                self.table_staff.setItem(row, 0, QTableWidgetItem(s["person"]))
+                self.table_staff.setItem(row, 1, QTableWidgetItem(s["role"]))
+                self.table_staff.setItem(row, 2, QTableWidgetItem(str(s["bills_made"])))
+                self.table_staff.setItem(row, 3, QTableWidgetItem(s["sales_total_display"]))
+                self.table_staff.setItem(row, 4, QTableWidgetItem(s["cash_received_display"]))
+                self.table_staff.setItem(row, 5, QTableWidgetItem(str(s["corrections"])))
 
         # Populate labels with localized prefixes
         self.lbl_cash_sales.setText(f"{t('cash_sales_label', 'Cash Water Sales:')} {summary['cash_sales_display']}")
@@ -391,6 +416,37 @@ class DailyClosingPage(QWidget):
     def load_history_table(self):
         with get_db_session() as session:
             closings = session.query(DailyCashClosing).order_by(DailyCashClosing.closing_date.desc()).limit(15).all()
+            if not closings:
+                try:
+                    from sqlalchemy import text
+                    import json
+                    logs = session.execute(text("""
+                        SELECT action_time, details, description, user_id
+                        FROM activity_log
+                        WHERE action_type = 'DAILY_CLOSING'
+                        ORDER BY action_time DESC
+                        LIMIT 15
+                    """)).fetchall()
+                    self.table_history.setRowCount(len(logs))
+                    for row, l in enumerate(logs):
+                        dt = l[0].strftime("%Y-%m-%d") if l[0] else "-"
+                        d = {}
+                        if l[1]:
+                            try:
+                                d = json.loads(l[1]) if isinstance(l[1], str) else l[1]
+                            except Exception:
+                                pass
+                        self.table_history.setItem(row, 0, QTableWidgetItem(f"CLS-{dt.replace('-', '')}"))
+                        self.table_history.setItem(row, 1, QTableWidgetItem(dt))
+                        self.table_history.setItem(row, 2, QTableWidgetItem("-"))
+                        self.table_history.setItem(row, 3, QTableWidgetItem(format_currency(d.get("expected", 0))))
+                        self.table_history.setItem(row, 4, QTableWidgetItem(format_currency(d.get("counted", 0))))
+                        self.table_history.setItem(row, 5, QTableWidgetItem(format_currency(d.get("difference", 0))))
+                        self.table_history.setItem(row, 6, QTableWidgetItem(d.get("status", "CLOSED")))
+                    return
+                except Exception:
+                    pass
+
             self.table_history.setRowCount(len(closings))
             for row, c in enumerate(closings):
                 self.table_history.setItem(row, 0, QTableWidgetItem(c.closing_number))

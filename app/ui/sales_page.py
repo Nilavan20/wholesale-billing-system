@@ -47,6 +47,11 @@ class SalesPage(QWidget):
         self.btn_new_cust.setObjectName("SecondaryButton")
         self.btn_new_cust.clicked.connect(self.action_new_customer)
         top_layout.addWidget(self.btn_new_cust)
+
+        self.btn_history = QPushButton("📋 Bills History & Returns")
+        self.btn_history.setStyleSheet("background-color: #0284C7; color: white; font-weight: bold; border-radius: 6px; padding: 6px 12px;")
+        self.btn_history.clicked.connect(self.action_view_bills_history)
+        top_layout.addWidget(self.btn_history)
         main_layout.addLayout(top_layout)
 
         # Customer selection bar
@@ -136,6 +141,12 @@ class SalesPage(QWidget):
         self.cmb_unit = QComboBox()
         self.cmb_unit.currentIndexChanged.connect(self.on_unit_selected)
         item_layout.addWidget(self.cmb_unit)
+
+        # Batch Selection (FIFO default or manual selection)
+        item_layout.addWidget(QLabel("Batch:"))
+        self.cmb_batch = QComboBox()
+        self.cmb_batch.addItem("FIFO (Oldest First)", None)
+        item_layout.addWidget(self.cmb_batch)
 
         # Qty
         item_layout.addWidget(QLabel("Qty:"))
@@ -422,6 +433,28 @@ class SalesPage(QWidget):
     def on_product_selected(self):
         self.update_suggested_price()
         self.update_available_stock()
+        self.update_batches_combo()
+
+    def update_batches_combo(self):
+        if not hasattr(self, 'cmb_batch'):
+            return
+        self.cmb_batch.clear()
+        self.cmb_batch.addItem("FIFO (Oldest First)", None)
+        pid = self.cmb_product.currentData()
+        if not pid:
+            return
+        with get_db_session() as session:
+            from app.database.models.inventory import InventoryBatch
+            batches = (
+                session.query(InventoryBatch)
+                .filter(InventoryBatch.type_id == pid)
+                .filter(InventoryBatch.current_quantity > 0)
+                .order_by(InventoryBatch.received_date.asc(), InventoryBatch.created_at.asc())
+                .all()
+            )
+            for b in batches:
+                label = f"{b.batch_number} (Qty: {b.current_quantity}, Cost: Rs. {b.buying_price:.2f})"
+                self.cmb_batch.addItem(label, b.batch_id)
 
     def on_unit_selected(self):
         self.update_suggested_price()
@@ -498,6 +531,7 @@ class SalesPage(QWidget):
         price_cents = to_cents(self.spin_price.value())
         uid = self.cmb_unit.currentData()
 
+        selected_batch_id = self.cmb_batch.currentData() if hasattr(self, 'cmb_batch') else None
         with get_db_session() as session:
             prod = session.query(Product).filter_by(id=pid).first()
             unit = session.query(PackagingUnit).filter_by(id=uid).first() if uid else None
@@ -515,6 +549,37 @@ class SalesPage(QWidget):
                 )
                 return
 
+            # Below-cost warning check
+            from app.database.models.inventory import InventoryBatch
+            cost_cents = 0
+            if selected_batch_id:
+                b = session.query(InventoryBatch).filter_by(batch_id=selected_batch_id).first()
+                if b and b.buying_price:
+                    cost_cents = int(round(float(b.buying_price) * 100))
+            else:
+                oldest_b = (
+                    session.query(InventoryBatch)
+                    .filter_by(type_id=pid)
+                    .filter(InventoryBatch.current_quantity > 0)
+                    .order_by(InventoryBatch.received_date.asc())
+                    .first()
+                )
+                if oldest_b and oldest_b.buying_price:
+                    cost_cents = int(round(float(oldest_b.buying_price) * 100))
+
+            unit_cost_with_factor = cost_cents * factor
+            if unit_cost_with_factor > 0 and price_cents < unit_cost_with_factor:
+                resp = QMessageBox.warning(
+                    self,
+                    "Below-Cost Warning",
+                    f"Warning: The unit price ({format_currency(price_cents)}) is below batch cost ({format_currency(unit_cost_with_factor)})!\n\n"
+                    "Do you want to proceed with selling below cost?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No
+                )
+                if resp != QMessageBox.Yes:
+                    return
+
             line_total = qty * price_cents
             self.invoice_items.append({
                 "product_id": pid,
@@ -526,7 +591,9 @@ class SalesPage(QWidget):
                 "quantity": qty,
                 "base_qty": base_qty,
                 "unit_price_cents": price_cents,
-                "line_total_cents": line_total
+                "line_total_cents": line_total,
+                "batch_id": selected_batch_id,
+                "batch_number": self.cmb_batch.currentText() if selected_batch_id else "FIFO"
             })
 
         self.refresh_items_table()
@@ -777,7 +844,8 @@ class SalesPage(QWidget):
                         "product_id": i["product_id"],
                         "quantity": i["quantity"],
                         "unit_price_cents": i["unit_price_cents"],
-                        "packaging_unit_id": i["packaging_unit_id"]
+                        "packaging_unit_id": i["packaging_unit_id"],
+                        "batch_id": i.get("batch_id")
                     }
                     for i in self.invoice_items
                 ]
@@ -827,3 +895,8 @@ class SalesPage(QWidget):
         dlg = CustomerDialog(self)
         if dlg.exec():
             self.load_customers()
+
+    def action_view_bills_history(self):
+        from app.ui.dialogs.bills_history_dialog import BillsHistoryDialog
+        dlg = BillsHistoryDialog(self)
+        dlg.exec()

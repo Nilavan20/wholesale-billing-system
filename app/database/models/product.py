@@ -119,19 +119,25 @@ class Product(Base):
             pid = execute_scalar("SELECT product_id FROM products LIMIT 1;")
             if pid:
                 self.product_id = pid
-        if "bottle_size" in kwargs and "name" not in kwargs:
-            self.name = kwargs.pop("bottle_size")
+        if "bottle_size" in kwargs:
+            self._bottle_size = kwargs.pop("bottle_size")
+            if "name" not in kwargs:
+                self.name = self._bottle_size
         kwargs.pop("uom", None)
         for k, v in kwargs.items():
             setattr(self, k, v)
 
     @property
     def bottle_size(self) -> str:
+        if hasattr(self, "_bottle_size") and self._bottle_size:
+            return self._bottle_size
         return self.name
 
     @bottle_size.setter
     def bottle_size(self, val: str):
-        self.name = val
+        self._bottle_size = val
+        if not getattr(self, "name", None):
+            self.name = val
 
     @property
     def uom(self) -> str:

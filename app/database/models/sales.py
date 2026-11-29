@@ -66,6 +66,10 @@ class SalesInvoice(Base):
     invoice_number = synonym("sale_number")
     invoice_date = synonym("sale_date")
 
+    @property
+    def due_date(self):
+        return self.sale_date
+
     def __init__(self, **kwargs):
         super().__init__()
         from app.database.connection import execute_scalar

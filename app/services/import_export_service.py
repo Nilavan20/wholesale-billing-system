@@ -89,6 +89,17 @@ class ExportService:
         wb_c.save(path_c)
         templates["customers"] = path_c
 
+        # 3. Opening Stock Batches Template
+        wb_s = openpyxl.Workbook()
+        ws_s = wb_s.active
+        ws_s.title = "Opening_Stock_Template"
+        ws_s.append(["Product Code or Size*", "Quantity*", "Unit Cost (Rs.)*", "Selling Price (Rs.)*", "Batch Number", "Notes"])
+        ws_s.append(["500 ml", 100, 50.0, 60.0, "BATCH-INIT-01", "Opening inventory"])
+        ws_s.append(["19 L", 50, 250.0, 300.0, "BATCH-INIT-02", "Opening inventory"])
+        path_s = d / "Template_Opening_Stock.xlsx"
+        wb_s.save(path_s)
+        templates["opening_stock"] = path_s
+
         return templates
 
 
@@ -139,6 +150,81 @@ class ImportService:
                 success_count += 1
             except Exception as e:
                 errors.append(f"Row {idx} ('{name}'): {str(e)}")
+
+        return {
+            "imported": success_count,
+            "errors": errors
+        }
+
+    @staticmethod
+    def import_stock_from_excel(session: Session, file_path: Path) -> Dict[str, Any]:
+        """Import opening stock batches directly into PostgreSQL using receive_stock()."""
+        from datetime import date
+        from decimal import Decimal
+        from sqlalchemy import text
+        from app.database.connection import execute_scalar
+        from app.services.auth_service import AuthService
+        from app.database.models.product import ProductType
+
+        acting_uid = AuthService.get_current_user_id() or execute_scalar("SELECT user_id FROM app_users WHERE user_role = 'owner' LIMIT 1;")
+
+        wb = openpyxl.load_workbook(file_path, data_only=True)
+        ws = wb.active
+        success_count = 0
+        errors = []
+
+        rows = list(ws.iter_rows(values_only=True))
+        if len(rows) <= 1:
+            return {"imported": 0, "errors": ["Spreadsheet contains no data rows."]}
+
+        for idx, row in enumerate(rows[1:], start=2):
+            if not any(row):
+                continue
+            item_ident = str(row[0] or "").strip()
+            if not item_ident:
+                errors.append(f"Row {idx}: Product Code or Size is missing.")
+                continue
+
+            try:
+                qty = int(row[1])
+                cost = Decimal(str(row[2]))
+                selling = Decimal(str(row[3]))
+            except Exception:
+                errors.append(f"Row {idx}: Invalid quantity, cost, or selling price.")
+                continue
+
+            batch_no = str(row[4] or "").strip() or None
+            notes = str(row[5] or "Opening stock import").strip()
+
+            # Find matching ProductType
+            pt = (
+                session.query(ProductType)
+                .filter(
+                    (ProductType.code.ilike(item_ident)) |
+                    (ProductType.type_name.ilike(f"%{item_ident}%")) |
+                    (ProductType.bottle_size.ilike(item_ident))
+                )
+                .first()
+            )
+            if not pt:
+                errors.append(f"Row {idx}: Product '{item_ident}' not found in database.")
+                continue
+
+            try:
+                InventoryService.add_batch(
+                    session=session,
+                    product_id=pt.type_id,
+                    quantity=qty,
+                    unit_cost_cents=int(round(float(cost) * 100)),
+                    suggested_selling_price_cents=int(round(float(selling) * 100)),
+                    notes=notes or "Opening stock import",
+                    reference_id=batch_no or "OPENING-STOCK"
+                )
+                session.commit()
+                success_count += 1
+            except Exception as e:
+                session.rollback()
+                errors.append(f"Row {idx} ('{item_ident}'): {str(e)}")
 
         return {
             "imported": success_count,

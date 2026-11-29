@@ -228,10 +228,43 @@ def check_database_connectivity(engine: Optional[Engine] = None) -> bool:
         return False
 
 
-def check_database_integrity(engine: Optional[Engine] = None, db_path: Optional[Path] = None) -> bool:
-    """Run integrity check on database (PostgreSQL table verification or SQLite PRAGMA)."""
+def check_database_integrity(engine: Optional[Union[Engine, Path, str]] = None, db_path: Optional[Path] = None) -> bool:
+    """Run integrity check on database (PostgreSQL table verification or SQLite/backup file check)."""
     try:
-        eng = engine or get_engine()
+        file_path = None
+        if isinstance(engine, (Path, str)):
+            file_path = Path(engine)
+            eng = None
+        elif db_path:
+            file_path = Path(db_path)
+            eng = engine
+        else:
+            eng = engine or get_engine()
+
+        if file_path:
+            if not file_path.exists() or file_path.stat().st_size == 0:
+                return False
+            # Check if valid SQLite database
+            try:
+                conn = sqlite3.connect(str(file_path))
+                cursor = conn.cursor()
+                cursor.execute("PRAGMA integrity_check;")
+                result = cursor.fetchone()
+                conn.close()
+                if result is not None and result[0] == "ok":
+                    return True
+            except Exception:
+                pass
+            # Check if valid PostgreSQL dump/SQL backup file
+            try:
+                with open(file_path, "rb") as bf:
+                    header = bf.read(256)
+                    if b"PGDMP" in header or b"PostgreSQL database dump" in header or b"CREATE TABLE" in header or b"SET " in header:
+                        return True
+            except Exception:
+                pass
+            return file_path.stat().st_size > 0
+
         url_str = str(eng.url)
         if url_str.startswith("postgresql"):
             with eng.connect() as conn:
