@@ -29,11 +29,11 @@ class AccountingService:
         - Net Operating Profit = Gross Profit - Operating Expenses
         - Credit Collections: Collections from customer credit sales (NOT counted as new sales revenue!)
         """
-        inv_query = session.query(SalesInvoice).filter(SalesInvoice.status == InvoiceStatus.POSTED.value)
+        inv_query = session.query(SalesInvoice).filter(SalesInvoice.status.in_(["POSTED", "completed"]))
         if start_date:
-            inv_query = inv_query.filter(func.date(SalesInvoice.invoice_date) >= start_date)
+            inv_query = inv_query.filter(SalesInvoice.sale_date >= start_date)
         if end_date:
-            inv_query = inv_query.filter(func.date(SalesInvoice.invoice_date) <= end_date)
+            inv_query = inv_query.filter(SalesInvoice.sale_date <= end_date)
 
         invoices = inv_query.all()
 
@@ -46,26 +46,24 @@ class AccountingService:
         inv_ids = [inv.id for inv in invoices]
         cogs_cents = 0
         if inv_ids:
-            cogs_cents = (
-                session.query(func.coalesce(func.sum(SalesInvoiceItem.cogs_total_cents), 0))
-                .filter(SalesInvoiceItem.invoice_id.in_(inv_ids))
+            cogs_raw = (
+                session.query(func.coalesce(func.sum(SalesInvoiceItem.quantity * SalesInvoiceItem.buying_price), 0))
+                .filter(SalesInvoiceItem.sale_id.in_(inv_ids))
                 .scalar()
             ) or 0
+            cogs_cents = int(round(float(cogs_raw) * 100))
 
         gross_profit_cents = net_sales_revenue_cents - cogs_cents
 
         # Operating expenses
-        exp_query = (
-            session.query(func.coalesce(func.sum(Expense.amount_cents), 0))
-            .join(ExpenseCategory, ExpenseCategory.id == Expense.category_id)
-            .filter(ExpenseCategory.is_operating == True)
-        )
+        exp_query = session.query(func.coalesce(func.sum(Expense.amount), 0))
         if start_date:
-            exp_query = exp_query.filter(func.date(Expense.date) >= start_date)
+            exp_query = exp_query.filter(Expense.expense_date >= start_date)
         if end_date:
-            exp_query = exp_query.filter(func.date(Expense.date) <= end_date)
+            exp_query = exp_query.filter(Expense.expense_date <= end_date)
 
-        operating_expenses_cents = exp_query.scalar() or 0
+        exp_raw = exp_query.scalar() or 0
+        operating_expenses_cents = int(round(float(exp_raw) * 100))
         net_operating_profit_cents = gross_profit_cents - operating_expenses_cents
 
         # Collections from credit

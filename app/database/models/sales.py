@@ -1,114 +1,271 @@
-"""Sales Invoices, Items, FIFO Batch Allocations, Returns and Credit Notes."""
+"""Sales Invoices, Items, FIFO Batch Allocations, and Returns mapped to PostgreSQL sales, sale_items, and sale_returns."""
 
-from sqlalchemy import Column, Integer, String, DateTime, Date, ForeignKey, Text, Boolean
-from sqlalchemy.orm import relationship
+import uuid
+from decimal import Decimal
+from typing import Optional, List
+from sqlalchemy import Column, Integer, String, DateTime, Date, ForeignKey, Text, Numeric
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship, synonym
+from sqlalchemy.ext.hybrid import hybrid_property
 from app.database.connection import Base
-from app.database.models.base import TimestampMixin
 from app.utilities.dates import now_colombo
 
 
-class SalesInvoice(Base, TimestampMixin):
-    __tablename__ = "sales_invoices"
+class SalesInvoice(Base):
+    """Sales bills mapped to PostgreSQL sales table."""
+    __tablename__ = "sales"
 
-    invoice_number = Column(String(50), unique=True, nullable=False, index=True)
-    invoice_date = Column(DateTime, default=now_colombo, nullable=False, index=True)
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)  # Null for walk-in cash
-    status = Column(String(20), default="POSTED", nullable=False)  # DRAFT, POSTED, CANCELLED
-    
-    subtotal_cents = Column(Integer, default=0, nullable=False)
-    discount_cents = Column(Integer, default=0, nullable=False)
-    delivery_charge_cents = Column(Integer, default=0, nullable=False)
-    tax_cents = Column(Integer, default=0, nullable=False)
-    total_amount_cents = Column(Integer, default=0, nullable=False)  # subtotal - discount + delivery + tax
-    amount_paid_cents = Column(Integer, default=0, nullable=False)
-    
-    payment_method = Column(String(30), default="CASH", nullable=False)
-    due_date = Column(Date, nullable=True)
+    sale_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    sale_number = Column(String(50), unique=True, nullable=False, index=True)
+    customer_id = Column(UUID(as_uuid=True), ForeignKey("customers.customer_id"), nullable=False, index=True)
+    sale_date = Column(Date, default=now_colombo, nullable=False, index=True)
+    subtotal = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    discount = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    total = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    amount_paid = Column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    _status = Column("status", String(20), default="completed", nullable=False)
+
+    @hybrid_property
+    def status(self) -> str:
+        if self._status == "completed":
+            return "POSTED"
+        elif self._status == "cancelled":
+            return "CANCELLED"
+        return self._status
+
+    @status.setter
+    def status(self, val: str):
+        if val in ("POSTED", "completed"):
+            self._status = "completed"
+        elif val in ("CANCELLED", "cancelled"):
+            self._status = "cancelled"
+        else:
+            self._status = val
+
+    @status.expression
+    def status(cls):
+        from sqlalchemy import case
+        return case(
+            (cls._status == "completed", "POSTED"),
+            (cls._status == "cancelled", "CANCELLED"),
+            else_=cls._status
+        )
     notes = Column(Text, nullable=True)
-    prepared_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    
-    # 19L bottle stats on this invoice
-    bottles_delivered_19l = Column(Integer, default=0, nullable=False)
-    bottles_returned_19l = Column(Integer, default=0, nullable=False)
-    bottle_deposit_cents = Column(Integer, default=0, nullable=False)
-    
-    cancellation_reason = Column(String(255), nullable=True)
-    cancelled_at = Column(DateTime, nullable=True)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    cancelled_by = Column(UUID(as_uuid=True), ForeignKey("app_users.user_id"), nullable=True)
+    cancel_reason = Column(Text, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("app_users.user_id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=now_colombo, nullable=False)
 
     customer = relationship("Customer", back_populates="invoices")
     items = relationship("SalesInvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
-    payment_allocations = relationship("CustomerPaymentAllocation", back_populates="invoice")
+    creator = relationship("User", foreign_keys=[created_by])
+    canceller = relationship("User", foreign_keys=[cancelled_by])
+
+    id = synonym("sale_id")
+    invoice_number = synonym("sale_number")
+    invoice_date = synonym("sale_date")
+
+    @property
+    def due_date(self):
+        return self.sale_date
+
+    def __init__(self, **kwargs):
+        super().__init__()
+        from app.database.connection import execute_scalar
+        if "created_by" not in kwargs:
+            uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
+            if uid:
+                self.created_by = uid
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
+    @property
+    def subtotal_cents(self) -> int:
+        return int(round(float(self.subtotal or 0) * 100))
+
+    @subtotal_cents.setter
+    def subtotal_cents(self, cents: int):
+        self.subtotal = Decimal(cents) / Decimal(100)
+
+    @property
+    def discount_cents(self) -> int:
+        return int(round(float(self.discount or 0) * 100))
+
+    @discount_cents.setter
+    def discount_cents(self, cents: int):
+        self.discount = Decimal(cents) / Decimal(100)
+
+    @property
+    def delivery_charge_cents(self) -> int:
+        return 0
+
+    @property
+    def tax_cents(self) -> int:
+        return 0
+
+    @property
+    def total_amount_cents(self) -> int:
+        return int(round(float(self.total or 0) * 100))
+
+    @total_amount_cents.setter
+    def total_amount_cents(self, cents: int):
+        self.total = Decimal(cents) / Decimal(100)
+
+    @property
+    def amount_paid_cents(self) -> int:
+        return int(round(float(self.amount_paid or 0) * 100))
+
+    @amount_paid_cents.setter
+    def amount_paid_cents(self, cents: int):
+        self.amount_paid = Decimal(cents) / Decimal(100)
+
+    @property
+    def due_amount(self) -> Decimal:
+        return (self.total or Decimal("0.00")) - (self.amount_paid or Decimal("0.00"))
+
+    @property
+    def due_cents(self) -> int:
+        return int(round(float(self.due_amount) * 100))
+
+    @property
+    def payment_method(self) -> str:
+        return "CASH"
+
+    @property
+    def bottles_delivered_19l(self) -> int:
+        return 0
+
+    @property
+    def bottles_returned_19l(self) -> int:
+        return 0
+
+    @property
+    def bottle_deposit_cents(self) -> int:
+        return 0
+
+    @property
+    def payment_allocations(self):
+        return []
 
 
-class SalesInvoiceItem(Base, TimestampMixin):
-    __tablename__ = "sales_invoice_items"
+class SalesInvoiceItem(Base):
+    """Bill items mapped to PostgreSQL sale_items table."""
+    __tablename__ = "sale_items"
 
-    invoice_id = Column(Integer, ForeignKey("sales_invoices.id"), nullable=False, index=True)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
-    packaging_unit_id = Column(Integer, ForeignKey("packaging_units.id"), nullable=True)
-    unit_factor = Column(Integer, default=1, nullable=False)
-    quantity = Column(Integer, nullable=False)       # Ordered packaging quantity
-    base_quantity = Column(Integer, nullable=False)  # quantity * unit_factor in base bottles
-    unit_price_cents = Column(Integer, nullable=False)  # Per packaging unit
-    line_discount_cents = Column(Integer, default=0, nullable=False)
-    line_total_cents = Column(Integer, nullable=False)
-    cogs_total_cents = Column(Integer, default=0, nullable=False)  # Total cost of goods sold from FIFO
+    sale_item_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    sale_id = Column(UUID(as_uuid=True), ForeignKey("sales.sale_id"), nullable=False, index=True)
+    type_id = Column(UUID(as_uuid=True), ForeignKey("product_types.type_id"), nullable=False)
+    batch_id = Column(UUID(as_uuid=True), ForeignKey("stock_batches.batch_id"), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    unit_price = Column(Numeric(12, 2), nullable=False)
+    buying_price = Column(Numeric(12, 2), nullable=False)
+    returned_quantity = Column(Integer, default=0, nullable=False)
+    line_total = Column(Numeric(12, 2), nullable=False)
 
     invoice = relationship("SalesInvoice", back_populates="items")
     product = relationship("Product")
-    packaging_unit = relationship("PackagingUnit")
-    batch_allocations = relationship("SaleBatchAllocation", back_populates="invoice_item", cascade="all, delete-orphan")
+    batch = relationship("InventoryBatch")
+
+    id = synonym("sale_item_id")
+    invoice_id = synonym("sale_id")
+    product_id = synonym("type_id")
+
+    @property
+    def product_type(self):
+        return self.product
+
+    @property
+    def unit_price_cents(self) -> int:
+        return int(round(float(self.unit_price or 0) * 100))
+
+    @unit_price_cents.setter
+    def unit_price_cents(self, cents: int):
+        self.unit_price = Decimal(cents) / Decimal(100)
+
+    @property
+    def line_total_cents(self) -> int:
+        return int(round(float(self.line_total or 0) * 100))
+
+    @line_total_cents.setter
+    def line_total_cents(self, cents: int):
+        self.line_total = Decimal(cents) / Decimal(100)
+
+    @property
+    def line_discount_cents(self) -> int:
+        return 0
+
+    @property
+    def base_quantity(self) -> int:
+        return self.quantity
+
+    @property
+    def unit_factor(self) -> int:
+        return 1
+
+    @property
+    def packaging_unit(self):
+        return self.product_type.unit_rel if self.product_type else None
+
+    @property
+    def cogs_total_cents(self) -> int:
+        return int(round(float(self.buying_price or 0) * float(self.quantity) * 100))
+
+    @property
+    def batch_allocations(self):
+        return [SaleBatchAllocation(self)]
 
 
-class SaleBatchAllocation(Base, TimestampMixin):
-    """Exact FIFO batch tracking per sale item."""
-    __tablename__ = "sale_batch_allocations"
-
-    invoice_item_id = Column(Integer, ForeignKey("sales_invoice_items.id"), nullable=False, index=True)
-    batch_id = Column(Integer, ForeignKey("inventory_batches.id"), nullable=False, index=True)
-    base_quantity = Column(Integer, nullable=False)  # Bottles taken from this batch
-    unit_cost_cents = Column(Integer, nullable=False)  # Historical cost from this batch
-    unit_price_cents = Column(Integer, nullable=False)
-
-    invoice_item = relationship("SalesInvoiceItem", back_populates="batch_allocations")
-    batch = relationship("InventoryBatch", back_populates="allocations")
+class SaleBatchAllocation:
+    """Wrapper exposing batch allocations for FIFO audit transparency."""
+    def __init__(self, item: SalesInvoiceItem):
+        self.invoice_item = item
+        self.batch = item.batch
+        self.base_quantity = item.quantity
+        self.unit_cost_cents = int(round(float(item.buying_price or 0) * 100))
+        self.unit_price_cents = item.unit_price_cents
 
 
-class SalesReturn(Base, TimestampMixin):
-    __tablename__ = "sales_returns"
+class SalesReturn(Base):
+    """Sale returns mapped to PostgreSQL sale_returns table."""
+    __tablename__ = "sale_returns"
 
-    return_number = Column(String(50), unique=True, nullable=False, index=True)
-    invoice_id = Column(Integer, ForeignKey("sales_invoices.id"), nullable=False)
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
-    return_date = Column(DateTime, default=now_colombo, nullable=False)
-    refund_amount_cents = Column(Integer, default=0, nullable=False)
-    reason = Column(String(255), nullable=False)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-
-    items = relationship("SalesReturnItem", back_populates="sales_return", cascade="all, delete-orphan")
-
-
-class SalesReturnItem(Base, TimestampMixin):
-    __tablename__ = "sales_return_items"
-
-    sales_return_id = Column(Integer, ForeignKey("sales_returns.id"), nullable=False)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
-    batch_id = Column(Integer, ForeignKey("inventory_batches.id"), nullable=True)
+    return_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    sale_id = Column(UUID(as_uuid=True), ForeignKey("sales.sale_id"), nullable=False)
+    sale_item_id = Column(UUID(as_uuid=True), ForeignKey("sale_items.sale_item_id"), nullable=False)
+    customer_id = Column(UUID(as_uuid=True), ForeignKey("customers.customer_id"), nullable=False)
     quantity = Column(Integer, nullable=False)
-    unit_price_cents = Column(Integer, nullable=False)
-    is_saleable = Column(Boolean, default=True, nullable=False)
+    credit_amount = Column(Numeric(12, 2), nullable=False)
+    cost_amount = Column(Numeric(12, 2), nullable=False)
+    reason = Column(Text, nullable=False)
+    returned_by = Column(UUID(as_uuid=True), ForeignKey("app_users.user_id"), nullable=False)
+    returned_at = Column(DateTime(timezone=True), default=now_colombo, nullable=False)
 
-    sales_return = relationship("SalesReturn", back_populates="items")
+    sale = relationship("SalesInvoice")
+    sale_item = relationship("SalesInvoiceItem")
+    customer = relationship("Customer")
+    returner = relationship("User")
+
+    @property
+    def id(self):
+        return self.return_id
+
+    @property
+    def return_number(self) -> str:
+        return str(self.return_id)[:8].upper()
+
+    @property
+    def credit_amount_cents(self) -> int:
+        return int(round(float(self.credit_amount or 0) * 100))
 
 
-class CreditNote(Base, TimestampMixin):
-    __tablename__ = "credit_notes"
+class SalesReturnItem:
+    """Placeholder for return items."""
+    def __init__(self, **kwargs):
+        self.id = kwargs.get("id")
 
-    credit_note_number = Column(String(50), unique=True, nullable=False, index=True)
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
-    invoice_id = Column(Integer, ForeignKey("sales_invoices.id"), nullable=True)
-    sales_return_id = Column(Integer, ForeignKey("sales_returns.id"), nullable=True)
-    date = Column(DateTime, default=now_colombo, nullable=False)
-    amount_cents = Column(Integer, nullable=False)
-    reason = Column(String(255), nullable=False)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+class CreditNote:
+    """Placeholder for credit notes."""
+    def __init__(self, **kwargs):
+        self.id = kwargs.get("id")

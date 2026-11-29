@@ -11,6 +11,7 @@ from app.services.customer_service import CustomerService
 from app.ui.dialogs.customer_dialog import CustomerDialog
 from app.ui.dialogs.payment_dialog import PaymentDialog
 from app.ui.dialogs.customer_price_dialog import CustomerPriceDialog
+from app.ui.dialogs.customer_statement_dialog import CustomerStatementDialog
 from app.localization.translator import t
 
 
@@ -146,6 +147,12 @@ class CustomersPage(QWidget):
                 btn_box.setSpacing(6)
 
                 if c.is_active:
+                    btn_stmt = QPushButton("📜 Statement")
+                    btn_stmt.setStyleSheet("background-color: #0F766E; color: white; border-radius: 4px; padding: 3px 8px; font-size: 11px;")
+                    btn_stmt.setToolTip("View full customer ledger statement, bills, payments, and running balance")
+                    btn_stmt.clicked.connect(lambda _, cid=c.id, name=c.name: self.view_statement(cid, name))
+                    btn_box.addWidget(btn_stmt)
+
                     btn_pay = QPushButton("💳 Pay")
                     btn_pay.setProperty("class", "ActionBtnPay")
                     btn_pay.setToolTip("Record payment from customer")
@@ -188,6 +195,10 @@ class CustomersPage(QWidget):
         dlg = CustomerDialog(self)
         if dlg.exec():
             self.load_customers()
+
+    def view_statement(self, cid, name):
+        dlg = CustomerStatementDialog(self, customer_id=cid, customer_name=name)
+        dlg.exec()
 
     def edit_customer(self, cid):
         dlg = CustomerDialog(self, customer_id=cid)

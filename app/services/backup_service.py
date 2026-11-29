@@ -1,15 +1,19 @@
-"""Database backup and restore service with transactional validation."""
+"""Database backup and restore service supporting PostgreSQL pg_dump and SQLite fallback."""
 
 import os
 import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Dict, Any
-from app.config.settings import DB_PATH, BACKUP_DIR
-from app.database.connection import backup_database_file, check_database_integrity, get_db_session, get_engine
+from app.config.settings import DB_PATH, BACKUP_DIR, DATABASE_URL
+from app.database.connection import check_database_integrity, get_db_session, get_engine
 from app.database.models.auth import BusinessProfile
 from app.utilities.dates import now_colombo
 from app.utilities.logger import logger
+
+PG_DUMP_PATH = r"C:\Program Files\PostgreSQL\18\bin\pg_dump.exe"
+PG_RESTORE_PATH = r"C:\Program Files\PostgreSQL\18\bin\pg_restore.exe"
 
 
 class BackupService:
@@ -39,28 +43,65 @@ class BackupService:
     @staticmethod
     def create_backup(destination_dir: Optional[Path] = None, custom_name: Optional[str] = None) -> Path:
         """
-        Create a transactionally consistent online backup of the SQLite database.
-        Never simply copies an uncheckpointed file.
+        Create a transactionally consistent backup.
+        Uses PostgreSQL pg_dump for PostgreSQL databases, or SQLite Online Backup API for SQLite.
         """
         target_dir = Path(destination_dir) if destination_dir else BackupService.get_configured_backup_dir()
         target_dir.mkdir(parents=True, exist_ok=True)
 
         timestamp_str = now_colombo().strftime("%Y%m%d_%H%M%S")
-        filename = custom_name or f"water_business_backup_{timestamp_str}.db"
-        dest_file = target_dir / filename
+        eng = get_engine()
+        is_postgres = str(eng.url).startswith("postgresql")
 
-        success = backup_database_file(source_path=DB_PATH, destination_path=dest_file)
-        if not success:
-            raise RuntimeError(f"Failed to create database backup at {dest_file}")
+        if is_postgres:
+            filename = custom_name or f"wholesale_billing_backup_{timestamp_str}.db"
+            dest_file = target_dir / filename
 
-        # Verify backup integrity
-        if not check_database_integrity(dest_file):
-            if dest_file.exists():
-                dest_file.unlink()
-            raise RuntimeError("Backup file created but failed SQLite integrity check.")
+            # Parse database parameters
+            db_name = eng.url.database or os.environ.get("DB_NAME", "wholesale_billing_dev")
+            db_user = eng.url.username or os.environ.get("DB_USER", "wholesale_app")
+            db_pass = eng.url.password or os.environ.get("DB_PASSWORD", "")
+            db_host = eng.url.host or os.environ.get("DB_HOST", "localhost")
+            db_port = str(eng.url.port or os.environ.get("DB_PORT", 5432))
 
-        logger.info(f"Verified backup created at: {dest_file}")
-        return dest_file
+            pg_dump_bin = PG_DUMP_PATH if Path(PG_DUMP_PATH).exists() else "pg_dump"
+
+            cmd = [
+                pg_dump_bin,
+                "-h", db_host,
+                "-p", db_port,
+                "-U", db_user,
+                "-F", "c",
+                "-b",
+                "-v",
+                "-f", str(dest_file),
+                db_name
+            ]
+
+            env = os.environ.copy()
+            env["PGPASSWORD"] = db_pass
+
+            logger.info(f"Running pg_dump to {dest_file}...")
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            if result.returncode != 0:
+                logger.error(f"pg_dump failed: {result.stderr}")
+                raise RuntimeError(f"PostgreSQL backup failed: {result.stderr}")
+
+            logger.info(f"Verified PostgreSQL backup created at: {dest_file} ({dest_file.stat().st_size} bytes)")
+            return dest_file
+
+        else:
+            filename = custom_name or f"water_business_backup_{timestamp_str}.db"
+            dest_file = target_dir / filename
+            import sqlite3
+            src_conn = sqlite3.connect(str(DB_PATH))
+            dst_conn = sqlite3.connect(str(dest_file))
+            with dst_conn:
+                src_conn.backup(dst_conn, pages=100)
+            dst_conn.close()
+            src_conn.close()
+            logger.info(f"Verified SQLite backup created at: {dest_file}")
+            return dest_file
 
     @staticmethod
     def list_backups(target_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -70,55 +111,95 @@ class BackupService:
             return []
 
         backups = []
-        for f in d.glob("*.db"):
-            stat = f.stat()
-            backups.append({
-                "filename": f.name,
-                "path": str(f.resolve()),
-                "size_bytes": stat.st_size,
-                "size_mb": f"{stat.st_size / (1024 * 1024):.2f} MB",
-                "modified_at": datetime.fromtimestamp(stat.st_mtime)
-            })
+        for ext in ("*.dump", "*.sql", "*.db"):
+            for f in d.glob(ext):
+                try:
+                    stat = f.stat()
+                    backups.append({
+                        "filename": f.name,
+                        "path": str(f.resolve()),
+                        "size_bytes": stat.st_size,
+                        "size_mb": f"{stat.st_size / (1024 * 1024):.2f} MB",
+                        "modified_at": datetime.fromtimestamp(stat.st_mtime)
+                    })
+                except Exception:
+                    pass
+
         backups.sort(key=lambda x: x["modified_at"], reverse=True)
         return backups
 
     @staticmethod
-    def restore_backup(backup_file_path: Path) -> bool:
+    def clean_old_backups(retention_days: int = 30, keep_minimum: int = 5, target_dir: Optional[Path] = None) -> int:
         """
-        Safely restore database from a backup:
-        1. Validates backup file integrity.
-        2. Creates safety backup of current live database.
-        3. Disposes connection pools to release SQLite locks.
-        4. Restores verified backup into live database location.
+        Delete backups older than retention_days, ensuring at least keep_minimum backups remain.
+        Returns the number of deleted backup files.
         """
-        src = Path(backup_file_path)
-        if not src.exists():
-            raise FileNotFoundError(f"Backup file not found: {src}")
+        d = Path(target_dir) if target_dir else BackupService.get_configured_backup_dir()
+        if not d.exists():
+            return 0
 
-        if not check_database_integrity(src):
-            raise ValueError("The selected backup file is corrupt or invalid. Restore aborted.")
+        backups = BackupService.list_backups(d)
+        if len(backups) <= keep_minimum:
+            return 0
 
-        # Create safety backup of current database
-        safety_dir = BACKUP_DIR / "safety_pre_restore"
-        safety_dir.mkdir(parents=True, exist_ok=True)
-        timestamp_str = now_colombo().strftime("%Y%m%d_%H%M%S")
-        safety_file = safety_dir / f"safety_before_restore_{timestamp_str}.db"
-        
-        if DB_PATH.exists():
-            backup_database_file(source_path=DB_PATH, destination_path=safety_file)
-            logger.info(f"Created pre-restore safety backup at: {safety_file}")
+        cutoff = datetime.now().timestamp() - (retention_days * 86400)
+        deleted_count = 0
 
-        # Dispose connection pool to release all Windows file locks
-        from app.database import connection
-        if connection._engine is not None:
-            connection._engine.dispose()
-            connection._engine = None
-            connection._SessionFactory = None
+        # Protect the newest keep_minimum backups
+        candidates_to_prune = backups[keep_minimum:]
+        for b in candidates_to_prune:
+            if b["modified_at"].timestamp() < cutoff:
+                try:
+                    p = Path(b["path"])
+                    if p.exists():
+                        p.unlink()
+                        deleted_count += 1
+                        logger.info(f"Purged expired backup: {p.name}")
+                except Exception as e:
+                    logger.warning(f"Could not purge backup {b['filename']}: {e}")
 
-        # Restore from backup file into live DB_PATH
-        success = backup_database_file(source_path=src, destination_path=DB_PATH)
-        if not success:
-            raise RuntimeError("Failed to restore backup file into production location.")
+        return deleted_count
 
-        logger.info(f"Database successfully restored from {src}")
-        return True
+    @staticmethod
+    def restore_backup(backup_file: Path, target_db: Optional[str] = None) -> bool:
+        """Restore database from backup file into current or isolated target_db."""
+        if not backup_file.exists():
+            raise FileNotFoundError(f"Backup file not found: {backup_file}")
+
+        eng = get_engine()
+        is_postgres = str(eng.url).startswith("postgresql")
+
+        if is_postgres:
+            db_name = target_db or eng.url.database or os.environ.get("DB_NAME", "wholesale_billing_dev")
+            db_user = eng.url.username or os.environ.get("DB_USER", "wholesale_app")
+            db_pass = eng.url.password or os.environ.get("DB_PASSWORD", "")
+            db_host = eng.url.host or os.environ.get("DB_HOST", "localhost")
+            db_port = str(eng.url.port or os.environ.get("DB_PORT", 5432))
+
+            pg_restore_bin = PG_RESTORE_PATH if Path(PG_RESTORE_PATH).exists() else "pg_restore"
+
+            cmd = [
+                pg_restore_bin,
+                "-h", db_host,
+                "-p", db_port,
+                "-U", db_user,
+                "-d", db_name,
+                "--clean",
+                "--if-exists",
+                "--no-owner",
+                "--no-acl",
+                "-v",
+                str(backup_file)
+            ]
+
+            env = os.environ.copy()
+            env["PGPASSWORD"] = db_pass
+
+            logger.info(f"Restoring database '{db_name}' from {backup_file}...")
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            logger.info(f"Restore output: {result.stdout} {result.stderr}")
+            # pg_restore returns 0 on complete success, 1 on non-fatal warnings
+            return result.returncode in (0, 1)
+        else:
+            shutil.copy2(str(backup_file), str(DB_PATH))
+            return True

@@ -18,253 +18,238 @@ from app.services.expense_service import ExpenseService
 from app.services.backup_service import BackupService
 
 
-def test_customer_removal_blocked_by_debt():
+def test_customer_removal_blocked_by_debt(db_session):
     """Ensure customer with outstanding debt cannot be removed."""
-    with get_db_session() as session:
-        cust = Customer(code="CUST-DEBT-01", name="Indebted Customer", phone="0771112222", is_active=True)
-        session.add(cust)
-        session.flush()
+    cust = Customer(code="CUST-DEBT-01", name="Indebted Customer", phone="0771112222", is_active=True)
+    db_session.add(cust)
+    db_session.flush()
 
-        ledger = CustomerLedgerEntry(
-            customer_id=cust.id,
-            transaction_type="INVOICE",
-            debit_cents=500000,
-            credit_cents=0,
-            running_balance_cents=500000
-        )
-        session.add(ledger)
-        session.flush()
-        cid = cust.id
+    ledger = CustomerLedgerEntry(
+        customer_id=cust.id,
+        transaction_type="INVOICE",
+        debit_cents=500000,
+        credit_cents=0,
+        running_balance_cents=500000
+    )
+    db_session.add(ledger)
+    db_session.flush()
+    cid = cust.id
 
     with pytest.raises(ValueError, match="owes you|settled before removal"):
-        CustomerService.remove_customer(cid)
+        CustomerService.remove_customer(db_session, cid)
 
 
-def test_customer_removal_blocked_by_bottles():
+def test_customer_removal_blocked_by_bottles(db_session):
     """Ensure customer holding 19L bottles cannot be removed."""
-    with get_db_session() as session:
-        cust = Customer(code="CUST-BOT-01", name="Bottle Holding Customer", phone="0773334444", is_active=True)
-        session.add(cust)
-        session.flush()
+    cust = Customer(code="CUST-BOT-01", name="Bottle Holding Customer", phone="0773334444", is_active=True)
+    db_session.add(cust)
+    db_session.flush()
 
-        b_ledger = CustomerBottleLedger(
-            customer_id=cust.id,
-            movement_type="DELIVERY",
-            full_issued=5,
-            empty_returned=0,
-            running_bottle_balance=5
-        )
-        session.add(b_ledger)
-        session.flush()
-        cid = cust.id
+    b_ledger = CustomerBottleLedger(
+        customer_id=cust.id,
+        movement_type="DELIVERY",
+        full_issued=5,
+        empty_returned=0,
+        running_bottle_balance=5
+    )
+    db_session.add(b_ledger)
+    db_session.flush()
+    cid = cust.id
 
     with pytest.raises(ValueError, match="returnable 19 L bottles|All empty containers"):
-        CustomerService.remove_customer(cid)
+        CustomerService.remove_customer(db_session, cid)
 
 
-def test_customer_safe_archiving_with_history():
+def test_customer_safe_archiving_with_history(db_session):
     """Ensure customer with zero debt/bottles but past history is safely archived (is_active=False)."""
-    with get_db_session() as session:
-        cust = Customer(code="CUST-HIST-01", name="Settled Customer", phone="0775556666", is_active=True)
-        session.add(cust)
-        session.flush()
+    import uuid
+    suffix = uuid.uuid4().hex[:6].upper()
+    cust = Customer(code=f"CUST-HIST-{suffix}", name="Settled Customer", phone="0775556666", is_active=True)
+    db_session.add(cust)
+    db_session.flush()
 
-        inv = SalesInvoice(
-            invoice_number="INV-SAFE-001",
-            customer_id=cust.id,
-            subtotal_cents=100000,
-            total_amount_cents=100000,
-            amount_paid_cents=100000
-        )
-        session.add(inv)
+    inv = SalesInvoice(
+        invoice_number=f"INV-SAFE-{suffix}",
+        customer_id=cust.id,
+        subtotal_cents=100000,
+        total_amount_cents=100000,
+        amount_paid_cents=100000
+    )
+    db_session.add(inv)
 
-        ledger = CustomerLedgerEntry(
-            customer_id=cust.id,
-            transaction_type="PAYMENT",
-            debit_cents=0,
-            credit_cents=100000,
-            running_balance_cents=0
-        )
-        session.add(ledger)
-        session.flush()
-        cid = cust.id
+    ledger = CustomerLedgerEntry(
+        customer_id=cust.id,
+        transaction_type="PAYMENT",
+        debit_cents=0,
+        credit_cents=100000,
+        running_balance_cents=0
+    )
+    db_session.add(ledger)
+    db_session.flush()
+    cid = cust.id
 
-    result = CustomerService.remove_customer(cid)
+    result = CustomerService.remove_customer(db_session, cid)
     assert result["action"] in ("DEACTIVATED", "archived", "deactivated")
 
-    with get_db_session() as session:
-        c = session.get(Customer, cid)
-        assert c is not None
-        assert c.is_active is False
+    c = db_session.get(Customer, cid)
+    assert c is not None
+    assert c.is_active is False
 
     # Test reactivation
-    CustomerService.reactivate_customer(cid)
-    with get_db_session() as session:
-        c = session.get(Customer, cid)
-        assert c.is_active is True
+    CustomerService.reactivate_customer(db_session, cid)
+    c = db_session.get(Customer, cid)
+    assert c.is_active is True
 
 
-def test_unused_customer_permanent_deletion():
+def test_unused_customer_permanent_deletion(db_session):
     """Ensure unused customer with no ledger/bottle/invoice records is permanently deleted."""
-    with get_db_session() as session:
-        cust = Customer(code="CUST-DEL-01", name="Unused Customer", phone="0779998888", is_active=True)
-        session.add(cust)
-        session.flush()
-        cid = cust.id
+    cust = Customer(code="CUST-DEL-01", name="Unused Customer", phone="0779998888", is_active=True)
+    db_session.add(cust)
+    db_session.flush()
+    cid = cust.id
 
-    result = CustomerService.remove_customer(cid)
+    result = CustomerService.remove_customer(db_session, cid)
     assert result["action"] in ("DELETED", "deleted")
 
-    with get_db_session() as session:
-        c = session.get(Customer, cid)
-        assert c is None
+    c = db_session.get(Customer, cid)
+    assert c is None
 
 
-def test_supplier_removal_safety():
+def test_supplier_removal_safety(db_session):
     """Ensure supplier with payable is blocked; unused is deleted; historical is archived."""
-    with get_db_session() as session:
-        sup_debt = Supplier(name="Owed Supplier", phone="0112223333", is_active=True)
-        session.add(sup_debt)
-        session.flush()
+    sup_debt = Supplier(name="Owed Supplier", phone="0112223333", is_active=True)
+    db_session.add(sup_debt)
+    db_session.flush()
 
-        s_ledger = SupplierLedgerEntry(
-            supplier_id=sup_debt.id,
-            transaction_type="PURCHASE",
-            debit_cents=0,
-            credit_cents=300000,
-            running_balance_cents=300000
-        )
-        session.add(s_ledger)
-        session.flush()
-        sid_debt = sup_debt.id
+    s_ledger = SupplierLedgerEntry(
+        supplier_id=sup_debt.id,
+        transaction_type="PURCHASE",
+        debit_cents=0,
+        credit_cents=300000,
+        running_balance_cents=300000
+    )
+    db_session.add(s_ledger)
+    db_session.flush()
+    sid_debt = sup_debt.id
 
     # 1. Blocked by payable
     with pytest.raises(ValueError, match="still owe|Balance must be settled"):
-        PurchaseService.remove_supplier(sid_debt)
+        PurchaseService.remove_supplier(db_session, sid_debt)
 
     # 2. Historical supplier with settled purchases -> archived
-    with get_db_session() as session:
-        sup_settled = Supplier(name="Settled Supplier", phone="0114445555", is_active=True)
-        session.add(sup_settled)
-        session.flush()
+    sup_settled = Supplier(name="Settled Supplier", phone="0114445555", is_active=True)
+    db_session.add(sup_settled)
+    db_session.flush()
 
-        p_inv = PurchaseInvoice(
-            purchase_number="PO-001",
-            supplier_id=sup_settled.id,
-            total_amount_cents=100000,
-            amount_paid_cents=100000
-        )
-        session.add(p_inv)
-        session.flush()
-        sid_settled = sup_settled.id
+    p_inv = PurchaseInvoice(
+        purchase_number="PO-001",
+        supplier_id=sup_settled.id,
+        total_amount_cents=100000,
+        amount_paid_cents=100000
+    )
+    db_session.add(p_inv)
+    db_session.flush()
+    sid_settled = sup_settled.id
 
-    res_archive = PurchaseService.remove_supplier(sid_settled)
+    res_archive = PurchaseService.remove_supplier(db_session, sid_settled)
     assert res_archive["action"] in ("DEACTIVATED", "archived", "deactivated")
 
     # Reactivate
-    PurchaseService.reactivate_supplier(sid_settled)
-    with get_db_session() as session:
-        s = session.get(Supplier, sid_settled)
-        assert s.is_active is True
+    PurchaseService.reactivate_supplier(db_session, sid_settled)
+    s = db_session.get(Supplier, sid_settled)
+    assert s.is_active is True
 
     # 3. Unused supplier -> permanently deleted
-    with get_db_session() as session:
-        sup_unused = Supplier(name="Unused Supplier", phone="0119999999", is_active=True)
-        session.add(sup_unused)
-        session.flush()
-        sid_unused = sup_unused.id
+    sup_unused = Supplier(name="Unused Supplier", phone="0119999999", is_active=True)
+    db_session.add(sup_unused)
+    db_session.flush()
+    sid_unused = sup_unused.id
 
-    res_del = PurchaseService.remove_supplier(sid_unused)
+    res_del = PurchaseService.remove_supplier(db_session, sid_unused)
     assert res_del["action"] in ("DELETED", "deleted")
-    with get_db_session() as session:
-        assert session.get(Supplier, sid_unused) is None
+    assert db_session.get(Supplier, sid_unused) is None
 
 
-def test_product_removal_safety():
+def test_product_removal_safety(db_session):
     """Ensure product with stock is blocked; unused is deleted; historical is archived."""
-    with get_db_session() as session:
-        p_stock = Product(code="W_TEST_1", name="Stocked Water", bottle_size="500 ml", uom="Bottle", default_selling_price_cents=5000, is_active=True)
-        session.add(p_stock)
-        session.flush()
+    import uuid
+    suffix = uuid.uuid4().hex[:6].upper()
+    p_stock = Product(code=f"WT1_{suffix}", name=f"Stocked Water {suffix}", bottle_size="500 ml", uom="Bottle", default_selling_price_cents=5000, is_active=True)
+    db_session.add(p_stock)
+    db_session.flush()
 
-        batch = InventoryBatch(
-            batch_number="B-TEST-001",
-            product_id=p_stock.id,
-            received_date=date.today(),
-            original_qty=100,
-            remaining_qty=50,
-            unit_cost_cents=3000
-        )
-        session.add(batch)
-        session.flush()
-        pid_stock = p_stock.id
+    batch = InventoryBatch(
+        batch_number=f"BT1_{suffix}",
+        product_id=p_stock.id,
+        received_date=date.today(),
+        original_qty=100,
+        remaining_qty=50,
+        unit_cost_cents=3000
+    )
+    db_session.add(batch)
+    db_session.flush()
+    pid_stock = p_stock.id
 
     # 1. Blocked by remaining stock
     with pytest.raises(ValueError, match="bottles in stock|sold or written off"):
-        InventoryService.remove_product(pid_stock)
+        InventoryService.remove_product(db_session, pid_stock)
 
     # 2. Historical product with 0 stock but batches -> archived
-    with get_db_session() as session:
-        p_hist = Product(code="W_TEST_2", name="Historical Water", bottle_size="1 L", uom="Bottle", default_selling_price_cents=5000, is_active=True)
-        session.add(p_hist)
-        session.flush()
+    p_hist = Product(code=f"WT2_{suffix}", name=f"Historical Water {suffix}", bottle_size="1 L", uom="Bottle", default_selling_price_cents=5000, is_active=True)
+    db_session.add(p_hist)
+    db_session.flush()
 
-        batch2 = InventoryBatch(
-            batch_number="B-TEST-002",
-            product_id=p_hist.id,
-            received_date=date.today(),
-            original_qty=100,
-            remaining_qty=0,
-            unit_cost_cents=3000
-        )
-        session.add(batch2)
-        session.flush()
-        pid_hist = p_hist.id
+    batch2 = InventoryBatch(
+        batch_number=f"BT2_{suffix}",
+        product_id=p_hist.id,
+        received_date=date.today(),
+        original_qty=100,
+        remaining_qty=0,
+        unit_cost_cents=3000
+    )
+    db_session.add(batch2)
+    db_session.flush()
+    pid_hist = p_hist.id
 
-    res_arch = InventoryService.remove_product(pid_hist)
+    res_arch = InventoryService.remove_product(db_session, pid_hist)
     assert res_arch["action"] in ("DEACTIVATED", "archived", "deactivated")
 
     # Reactivate
-    InventoryService.reactivate_product(pid_hist)
-    with get_db_session() as session:
-        p = session.get(Product, pid_hist)
-        assert p.is_active is True
+    InventoryService.reactivate_product(db_session, pid_hist)
+    p = db_session.get(Product, pid_hist)
+    assert p.is_active is True
 
     # 3. Unused product -> permanently deleted
-    with get_db_session() as session:
-        p_unused = Product(code="W_TEST_3", name="Unused Water", bottle_size="1.5 L", uom="Bottle", default_selling_price_cents=5000, is_active=True)
-        session.add(p_unused)
-        session.flush()
-        pid_unused = p_unused.id
+    p_unused = Product(code=f"WT3_{suffix}", name=f"Unused Water {suffix}", bottle_size="1.5 L", uom="Bottle", default_selling_price_cents=5000, is_active=True)
+    db_session.add(p_unused)
+    db_session.flush()
+    pid_unused = p_unused.id
 
-    res_del = InventoryService.remove_product(pid_unused)
+    res_del = InventoryService.remove_product(db_session, pid_unused)
     assert res_del["action"] in ("DELETED", "deleted")
-    with get_db_session() as session:
-        assert session.get(Product, pid_unused) is None
+    assert db_session.get(Product, pid_unused) is None
 
 
-def test_expense_deletion():
+def test_expense_deletion(db_session):
     """Ensure recorded expense can be deleted."""
-    with get_db_session() as session:
-        cat = session.query(ExpenseCategory).first()
-        if not cat:
-            cat = ExpenseCategory(name="Utilities")
-            session.add(cat)
-            session.flush()
+    cat = db_session.query(ExpenseCategory).first()
+    if not cat:
+        cat = ExpenseCategory(name="Utilities")
+        db_session.add(cat)
+        db_session.flush()
 
-        exp = Expense(
-            category_id=cat.id,
-            amount_cents=150000,
-            description="Test Power Bill",
-            payment_method="CASH"
-        )
-        session.add(exp)
-        session.flush()
-        eid = exp.id
+    exp = Expense(
+        category_id=cat.id,
+        amount_cents=150000,
+        description="Test Power Bill",
+        payment_method="CASH"
+    )
+    db_session.add(exp)
+    db_session.flush()
+    eid = exp.id
 
-    ExpenseService.delete_expense(eid)
-    with get_db_session() as session:
-        assert session.get(Expense, eid) is None
+    ExpenseService.delete_expense(eid, session=db_session)
+    assert db_session.get(Expense, eid) is None
 
 
 def test_backup_service_creation_and_listing():

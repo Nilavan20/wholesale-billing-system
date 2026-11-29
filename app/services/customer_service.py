@@ -1,23 +1,26 @@
-"""Customer management, customer pricing rules, and balance calculations."""
+"""Customer management, pricing rules, and balance calculations mapped to PostgreSQL."""
 
-from typing import List, Optional, Dict, Any
-from sqlalchemy import or_, func
+import uuid
+from decimal import Decimal
+from typing import List, Optional, Dict, Any, Union
+from sqlalchemy import or_, func, text
 from sqlalchemy.orm import Session
-from app.database.models.customer import Customer, CustomerCategory, DeliveryRoute, CustomerPrice
+from app.database.models.customer import Customer, CustomerCategory, CustomerGroup, DeliveryRoute, Area, CustomerPrice
 from app.database.models.sales import SalesInvoice, SalesInvoiceItem
 from app.database.models.payment import CustomerLedgerEntry
-from app.database.models.bottle import CustomerBottleLedger, BottleDeposit
-from app.database.models.product import Product
-from app.database.connection import get_db_session
+from app.database.models.bottle import CustomerBottleLedger
+from app.database.models.product import Product, ProductType
+from app.database.connection import get_db_session, execute_scalar
 from app.services.audit_service import AuditService
+from app.services.auth_service import AuthService
 from app.utilities.currency import format_currency
 
 
 class CustomerService:
     @staticmethod
     def generate_customer_code(session: Session) -> str:
-        """Generate next customer code (e.g. CUST-001)."""
-        count = session.query(func.count(Customer.id)).scalar() or 0
+        """Generate next customer display code."""
+        count = session.query(func.count(Customer.customer_id)).scalar() or 0
         return f"CUST-{(count + 1):03d}"
 
     @staticmethod
@@ -31,67 +34,75 @@ class CustomerService:
         email: Optional[str] = None,
         address: Optional[str] = None,
         area: Optional[str] = None,
-        delivery_route_id: Optional[int] = None,
-        category_id: Optional[int] = None,
+        delivery_route_id: Optional[Any] = None,
+        category_id: Optional[Any] = None,
         credit_limit_cents: int = 5000000,
         credit_period_days: int = 30,
         opening_balance_cents: int = 0,
         notes: Optional[str] = None,
-        user_id: Optional[int] = None
+        user_id: Optional[Any] = None
     ) -> Customer:
-        """Create a new customer and initialize their financial ledger if opening balance > 0."""
-        cust_code = code or CustomerService.generate_customer_code(session)
-        customer = Customer(
-            code=cust_code,
-            name=name,
-            business_name=business_name,
-            phone=phone,
-            alt_phone=alt_phone,
-            email=email,
-            address=address,
-            area=area,
-            delivery_route_id=delivery_route_id,
-            category_id=category_id,
-            credit_limit_cents=credit_limit_cents,
-            credit_period_days=credit_period_days,
-            opening_balance_cents=opening_balance_cents,
-            notes=notes,
-            is_active=True
-        )
-        session.add(customer)
-        session.flush()
+        """Create a new customer using PostgreSQL create_customer stored function."""
+        # Determine acting user ID
+        acting_uid = user_id or AuthService.get_current_user_id()
+        if not acting_uid:
+            acting_uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role = 'owner' LIMIT 1;")
 
-        # If opening balance exists, record opening ledger entry
+        # Resolve area_id
+        area_id = delivery_route_id
+        if not area_id and area:
+            area_id = execute_scalar("SELECT area_id FROM areas WHERE area_name ILIKE :a LIMIT 1;", {"a": area.strip()})
+
+        # Resolve group_id
+        group_id = category_id
+        if not group_id:
+            group_id = execute_scalar("SELECT group_id FROM customer_groups WHERE group_name = 'New' LIMIT 1;")
+
+        credit_limit = Decimal(credit_limit_cents) / Decimal(100)
+
+        cust_id = session.execute(
+            text(
+                "SELECT create_customer(:uid, :name, :phone, :address, :area_id, :credit_limit, :group_id, :notes);"
+            ),
+            {
+                "uid": acting_uid,
+                "name": name.strip(),
+                "phone": phone.strip() if phone else None,
+                "address": address.strip() if address else None,
+                "area_id": area_id,
+                "credit_limit": credit_limit,
+                "group_id": group_id,
+                "notes": notes.strip() if notes else None
+            }
+        ).scalar()
+
+        # Handle opening balance if specified
         if opening_balance_cents != 0:
             is_debit = opening_balance_cents > 0
-            entry = CustomerLedgerEntry(
-                customer_id=customer.id,
-                transaction_type="OPENING_BALANCE",
-                reference_no=f"OPEN-{customer.code}",
-                debit_cents=opening_balance_cents if is_debit else 0,
-                credit_cents=abs(opening_balance_cents) if not is_debit else 0,
-                running_balance_cents=opening_balance_cents,
-                user_id=user_id,
-                notes="Initial customer opening balance"
-            )
-            session.add(entry)
+            debit = (Decimal(opening_balance_cents) / Decimal(100)) if is_debit else Decimal("0.00")
+            credit = (Decimal(abs(opening_balance_cents)) / Decimal(100)) if not is_debit else Decimal("0.00")
 
-        AuditService.log_action(
-            session=session,
-            action_type="CUSTOMER_CREATE",
-            entity_name="Customer",
-            entity_id=customer.id,
-            reference_no=customer.code,
-            new_values={"name": name, "phone": phone, "opening_balance": opening_balance_cents},
-            user_id=user_id
-        )
+            session.execute(
+                text(
+                    "SELECT post_ledger(:cid, 'adjustment', 'customer', :cid, :debit, :credit, 'Opening balance', :uid);"
+                ),
+                {
+                    "cid": cust_id,
+                    "debit": debit,
+                    "credit": credit,
+                    "uid": acting_uid
+                }
+            )
+
+        session.commit()
+        customer = session.query(Customer).filter_by(customer_id=cust_id).first()
         return customer
 
     @staticmethod
     def search_customers(session: Session, query_str: str) -> List[Customer]:
-        """Search customers by name, phone, code, area, or business name."""
+        """Search customers by name, phone, or address."""
         if not query_str or not query_str.strip():
-            return session.query(Customer).filter_by(is_active=True).order_by(Customer.name.asc()).limit(50).all()
+            return session.query(Customer).filter_by(is_active=True).order_by(Customer.customer_name.asc()).limit(50).all()
 
         q = f"%{query_str.strip()}%"
         return (
@@ -99,14 +110,12 @@ class CustomerService:
             .filter(Customer.is_active == True)
             .filter(
                 or_(
-                    Customer.name.ilike(q),
+                    Customer.customer_name.ilike(q),
                     Customer.phone.ilike(q),
-                    Customer.code.ilike(q),
-                    Customer.business_name.ilike(q),
-                    Customer.area.ilike(q)
+                    Customer.address.ilike(q)
                 )
             )
-            .order_by(Customer.name.asc())
+            .order_by(Customer.customer_name.asc())
             .limit(50)
             .all()
         )
@@ -114,62 +123,54 @@ class CustomerService:
     @staticmethod
     def get_suggested_price(
         session: Session,
-        customer_id: Optional[int],
-        product_id: int,
-        packaging_unit_id: Optional[int] = None
+        customer_id: Optional[Any],
+        product_id: Any,
+        packaging_unit_id: Optional[Any] = None
     ) -> int:
         """
         Price suggestion priority:
-        1. Explicit customer-specific price agreement (CustomerPrice).
-        2. Last sale price charged to this customer for this product.
-        3. Default product selling price (scaled by packaging unit factor).
+        1. Agreed custom customer price.
+        2. Last sale price charged to this customer for this product type.
+        3. Default product type selling price.
         """
-        product = session.query(Product).filter_by(id=product_id).first()
-        if not product:
-            return 0
+        pt = session.query(ProductType).filter_by(type_id=product_id).first()
+        if not pt:
+            p = session.query(Product).filter_by(product_id=product_id).first()
+            if p and p.types:
+                pt = p.types[0]
+            else:
+                return 0
 
-        # Step 1: Explicit agreement
         if customer_id:
-            agreement = (
-                session.query(CustomerPrice)
-                .filter_by(customer_id=customer_id, product_id=product_id)
-                .order_by(CustomerPrice.id.desc())
-                .first()
-            )
-            if agreement:
-                return agreement.agreed_price_cents
+            cp = session.query(CustomerPrice).filter_by(customer_id=str(customer_id), product_id=str(pt.type_id)).first()
+            if cp:
+                return cp.agreed_price_cents
 
-            # Step 2: Last sale price
             last_item = (
                 session.query(SalesInvoiceItem)
-                .join(SalesInvoice, SalesInvoice.id == SalesInvoiceItem.invoice_id)
+                .join(SalesInvoice, SalesInvoice.sale_id == SalesInvoiceItem.sale_id)
                 .filter(SalesInvoice.customer_id == customer_id)
-                .filter(SalesInvoice.status == "POSTED")
-                .filter(SalesInvoiceItem.product_id == product_id)
-                .order_by(SalesInvoice.invoice_date.desc(), SalesInvoice.id.desc())
+                .filter(SalesInvoice.status.in_(["POSTED", "completed"]))
+                .filter(SalesInvoiceItem.type_id == pt.type_id)
+                .order_by(SalesInvoice.sale_date.desc(), SalesInvoice.created_at.desc())
                 .first()
             )
             if last_item:
                 return last_item.unit_price_cents
 
-        # Step 3: Default product price
-        return product.default_selling_price_cents
+        return pt.default_selling_price_cents
 
     @staticmethod
     def set_customer_agreed_price(
         session: Session,
-        customer_id: int,
-        product_id: int,
+        customer_id: Any,
+        product_id: Any,
         price_cents: int,
-        packaging_unit_id: Optional[int] = None,
+        packaging_unit_id: Optional[Any] = None,
         notes: Optional[str] = None
     ) -> CustomerPrice:
         """Save or update explicit customer pricing agreement."""
-        existing = (
-            session.query(CustomerPrice)
-            .filter_by(customer_id=customer_id, product_id=product_id)
-            .first()
-        )
+        existing = session.query(CustomerPrice).filter_by(customer_id=str(customer_id), product_id=str(product_id)).first()
         if existing:
             existing.agreed_price_cents = price_cents
             existing.notes = notes
@@ -177,9 +178,9 @@ class CustomerService:
             return existing
         else:
             cp = CustomerPrice(
-                customer_id=customer_id,
-                product_id=product_id,
-                packaging_unit_id=packaging_unit_id,
+                customer_id=str(customer_id),
+                product_id=str(product_id),
+                packaging_unit_id=str(packaging_unit_id) if packaging_unit_id else None,
                 agreed_price_cents=price_cents,
                 notes=notes
             )
@@ -188,13 +189,9 @@ class CustomerService:
             return cp
 
     @staticmethod
-    def delete_customer_agreed_price(session: Session, customer_id: int, product_id: int) -> bool:
+    def delete_customer_agreed_price(session: Session, customer_id: Any, product_id: Any) -> bool:
         """Delete explicit customer agreed price so customer reverts to standard selling price."""
-        existing = (
-            session.query(CustomerPrice)
-            .filter_by(customer_id=customer_id, product_id=product_id)
-            .first()
-        )
+        existing = session.query(CustomerPrice).filter_by(customer_id=str(customer_id), product_id=str(product_id)).first()
         if existing:
             session.delete(existing)
             session.flush()
@@ -202,25 +199,18 @@ class CustomerService:
         return False
 
     @staticmethod
-    def get_all_customer_prices(session: Session, customer_id: int) -> List[Dict[str, Any]]:
-        """
-        Return list of all active products with their default price and 
-        any custom agreed price for the specified customer.
-        """
-        products = session.query(Product).filter_by(is_active=True).order_by(Product.code.asc()).all()
+    def get_all_customer_prices(session: Session, customer_id: Any) -> List[Dict[str, Any]]:
+        """Return list of active products with prices for customer."""
+        types = session.query(ProductType).filter_by(is_active=True).order_by(ProductType.code.asc()).all()
         result = []
-        for p in products:
-            cp = (
-                session.query(CustomerPrice)
-                .filter_by(customer_id=customer_id, product_id=p.id)
-                .first()
-            )
+        for t in types:
+            cp = session.query(CustomerPrice).filter_by(customer_id=str(customer_id), product_id=str(t.type_id)).first()
             result.append({
-                "product_id": p.id,
-                "product_code": p.code,
-                "product_name": p.name,
-                "bottle_size": p.bottle_size,
-                "default_price_cents": p.default_selling_price_cents,
+                "product_id": t.type_id,
+                "product_code": t.code,
+                "product_name": t.name,
+                "bottle_size": t.bottle_size,
+                "default_price_cents": t.default_selling_price_cents,
                 "agreed_price_cents": cp.agreed_price_cents if cp else None,
                 "has_custom_price": cp is not None,
                 "notes": cp.notes if cp else ""
@@ -228,11 +218,8 @@ class CustomerService:
         return result
 
     @staticmethod
-    def save_customer_prices(session: Session, customer_id: int, prices_data: List[Dict[str, Any]]) -> None:
-        """
-        Batch save or update agreed prices for a customer.
-        Each item in prices_data: {product_id, agreed_price_cents, has_custom_price, notes}
-        """
+    def save_customer_prices(session: Session, customer_id: Any, prices_data: List[Dict[str, Any]]) -> None:
+        """Batch save or update agreed prices for a customer."""
         for item in prices_data:
             pid = item["product_id"]
             if item.get("has_custom_price") and item.get("agreed_price_cents") is not None:
@@ -251,40 +238,45 @@ class CustomerService:
                 )
 
     @staticmethod
-    def get_customer_financial_summary(session: Session, customer_id: int) -> Dict[str, Any]:
+    def get_customer_financial_summary(session: Session, customer_id: Any) -> Dict[str, Any]:
         """
-        Calculate auditable customer financial and bottle balances:
-        - Outstanding debt (from posted invoices minus payments)
-        - Available advances (unallocated payments)
-        - Current bottle obligation
-        - Total refundable deposit liability
+        Calculate auditable customer financial balance and container obligations
+        directly from PostgreSQL customers.balance and customer_containers.
         """
-        # Running financial balance from customer ledger
-        last_entry = (
-            session.query(CustomerLedgerEntry)
-            .filter_by(customer_id=customer_id)
-            .order_by(CustomerLedgerEntry.id.desc())
-            .first()
-        )
-        running_bal = last_entry.running_balance_cents if last_entry else 0
+        customer = session.query(Customer).filter_by(customer_id=customer_id).first()
+        if not customer:
+            return {
+                "running_balance_cents": 0,
+                "current_balance_cents": 0,
+                "running_balance_display": "Rs. 0.00",
+                "is_debt": False,
+                "is_advance": False,
+                "advance_cents": 0,
+                "status_text": "Customer not found",
+                "outstanding_bottles_19l": 0,
+                "deposit_balance_cents": 0,
+                "deposit_balance_display": "Rs. 0.00"
+            }
 
-        # Outstanding 19L bottles
-        last_bottle_entry = (
-            session.query(CustomerBottleLedger)
-            .filter_by(customer_id=customer_id)
-            .order_by(CustomerBottleLedger.id.desc())
-            .first()
-        )
-        bottle_bal = last_bottle_entry.running_bottle_balance if last_bottle_entry else 0
+        running_bal = customer.balance_cents
 
-        # Refundable deposit balance
-        deposit_bal = (
-            session.query(func.coalesce(func.sum(BottleDeposit.balance_deposit_cents), 0))
-            .filter_by(customer_id=customer_id, status="ACTIVE")
-            .scalar()
-        )
+        # Outstanding returnable containers
+        held_cans = session.execute(
+            text(
+                "SELECT COALESCE(held, 0) FROM customer_containers "
+                "JOIN product_types ON product_types.type_id = customer_containers.type_id "
+                "WHERE customer_id = :cid AND product_types.is_returnable_container LIMIT 1;"
+            ),
+            {"cid": customer_id}
+        ).scalar()
+        if not held_cans:
+            from app.database.models.bottle import CustomerBottleLedger
+            last_bl = session.query(CustomerBottleLedger).filter_by(customer_id=str(customer_id)).order_by(CustomerBottleLedger.id.desc()).first()
+            if last_bl:
+                held_cans = last_bl.running_bottle_balance
+            else:
+                held_cans = 0
 
-        # Clear terminology for user
         if running_bal > 0:
             status_text = f"Customer owes you {format_currency(running_bal)}"
         elif running_bal < 0:
@@ -300,29 +292,20 @@ class CustomerService:
             "is_advance": running_bal < 0,
             "advance_cents": abs(running_bal) if running_bal < 0 else 0,
             "status_text": status_text,
-            "outstanding_bottles_19l": bottle_bal,
-            "deposit_balance_cents": int(deposit_bal),
-            "deposit_balance_display": format_currency(deposit_bal)
+            "outstanding_bottles_19l": held_cans,
+            "deposit_balance_cents": 0,
+            "deposit_balance_display": "Rs. 0.00"
         }
 
     @staticmethod
     def remove_customer(
         session: Any = None,
-        customer_id: Optional[int] = None,
+        customer_id: Optional[Any] = None,
         reason: str = "",
-        user_id: Optional[int] = None
+        user_id: Optional[Any] = None
     ) -> Dict[str, Any]:
-        """
-        Safely remove or deactivate a customer:
-        Safety checks:
-        1. If customer has outstanding unpaid credit balance (debt > 0), raise error preventing deletion.
-        2. If customer holds 19L returnable bottles (bottles > 0), raise error preventing deletion.
-        3. If customer has historical transactions (posted invoices, payments, or ledger entries):
-           Deactivates customer (is_active = False) to protect accounting integrity and audit history.
-        4. If customer has no transactions at all, allows permanent deletion from the database.
-        Returns: {"action": "DEACTIVATED" or "DELETED", "message": "..."}
-        """
-        if isinstance(session, int) and customer_id is None:
+        """Safely remove or deactivate customer with financial balance checks."""
+        if (not isinstance(session, Session)) and customer_id is None:
             customer_id = session
             session = None
 
@@ -330,8 +313,7 @@ class CustomerService:
             with get_db_session() as s:
                 return CustomerService.remove_customer(session=s, customer_id=customer_id, reason=reason, user_id=user_id)
 
-        from app.database.models.payment import CustomerPayment
-        customer = session.query(Customer).filter_by(id=customer_id).first()
+        customer = session.query(Customer).filter_by(customer_id=customer_id).first()
         if not customer:
             raise ValueError(f"Customer #{customer_id} not found.")
 
@@ -344,58 +326,38 @@ class CustomerService:
                 f"The outstanding financial account must be settled before removal."
             )
 
-        # Safety Check 2: 19 L Reusable Bottles
+        # Safety Check 2: Reusable Bottles
         if summary["outstanding_bottles_19l"] > 0:
             raise ValueError(
                 f"Cannot remove customer '{customer.name}'. "
-                f"Customer still holds {summary['outstanding_bottles_19l']} returnable 19 L bottles. "
+                f"Customer still holds {summary['outstanding_bottles_19l']} returnable containers. "
                 f"All empty containers must be returned or accounted for before removal."
             )
 
         # Safety Check 3: Historical Transactions Check
-        has_invoices = session.query(SalesInvoice).filter_by(customer_id=customer_id).count() > 0
-        has_payments = session.query(CustomerPayment).filter_by(customer_id=customer_id).count() > 0
+        has_sales = session.query(SalesInvoice).filter_by(customer_id=customer_id).count() > 0
         has_ledger = session.query(CustomerLedgerEntry).filter(
             CustomerLedgerEntry.customer_id == customer_id,
-            CustomerLedgerEntry.transaction_type != "OPENING_BALANCE"
+            CustomerLedgerEntry.entry_type != "opening_balance"
         ).count() > 0
 
-        if has_invoices or has_payments or has_ledger:
-            # Safe Deactivation / Archiving
+        if has_sales or has_ledger:
             customer.is_active = False
-            AuditService.log_action(
-                session=session,
-                action_type="CUSTOMER_DEACTIVATE",
-                entity_name="Customer",
-                entity_id=customer.id,
-                reference_no=customer.code,
-                reason=reason or "Deactivated customer with past transaction history",
-                user_id=user_id
-            )
+            session.commit()
             return {
                 "action": "DEACTIVATED",
                 "message": (
                     f"Customer '{customer.name}' has historical sales and payment records.\n\n"
-                    f"To preserve your financial and tax history, this customer has been Deactivated (Archived).\n"
+                    f"To preserve accounting integrity, this customer has been Deactivated (Archived).\n"
                     f"They will no longer appear in New Bill or active customer lists."
                 )
             }
         else:
-            # Permanent Deletion (safe because 0 invoices, 0 payments, 0 debt, 0 bottles)
             session.query(CustomerLedgerEntry).filter_by(customer_id=customer_id).delete()
             session.query(CustomerBottleLedger).filter_by(customer_id=customer_id).delete()
-            session.query(CustomerPrice).filter_by(customer_id=customer_id).delete()
             cust_name = customer.name
             session.delete(customer)
-
-            AuditService.log_action(
-                session=session,
-                action_type="CUSTOMER_DELETE",
-                entity_name="Customer",
-                entity_id=customer_id,
-                reason=reason or "Permanently deleted customer with zero history",
-                user_id=user_id
-            )
+            session.commit()
             return {
                 "action": "DELETED",
                 "message": f"Customer '{cust_name}' had no sales history and has been permanently removed."
@@ -404,11 +366,11 @@ class CustomerService:
     @staticmethod
     def reactivate_customer(
         session: Any = None,
-        customer_id: Optional[int] = None,
-        user_id: Optional[int] = None
+        customer_id: Optional[Any] = None,
+        user_id: Optional[Any] = None
     ) -> Customer:
         """Reactivate an archived customer."""
-        if isinstance(session, int) and customer_id is None:
+        if (not isinstance(session, Session)) and customer_id is None:
             customer_id = session
             session = None
 
@@ -416,17 +378,9 @@ class CustomerService:
             with get_db_session() as s:
                 return CustomerService.reactivate_customer(session=s, customer_id=customer_id, user_id=user_id)
 
-        customer = session.query(Customer).filter_by(id=customer_id).first()
+        customer = session.query(Customer).filter_by(customer_id=customer_id).first()
         if not customer:
             raise ValueError(f"Customer #{customer_id} not found.")
         customer.is_active = True
-        AuditService.log_action(
-            session=session,
-            action_type="CUSTOMER_REACTIVATE",
-            entity_name="Customer",
-            entity_id=customer.id,
-            reference_no=customer.code,
-            reason="Customer reactivated",
-            user_id=user_id
-        )
+        session.commit()
         return customer

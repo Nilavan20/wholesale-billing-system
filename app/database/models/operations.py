@@ -1,157 +1,105 @@
-"""Purchases, Production, Expenses, Financial Journal, and Audit models."""
+"""Expenses, purchase invoices, and general operations models mapped to PostgreSQL."""
 
-from sqlalchemy import Column, Integer, String, DateTime, Date, ForeignKey, Text, Boolean
-from sqlalchemy.orm import relationship
-from app.database.connection import Base
-from app.database.models.base import TimestampMixin
+import uuid
+from decimal import Decimal
+from typing import Optional
+from sqlalchemy import Column, Integer, String, DateTime, Date, ForeignKey, Text, Numeric, Boolean, literal
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship, synonym
+from sqlalchemy.ext.hybrid import hybrid_property
+from app.database.connection import Base, AuxBase, aux_engine
 from app.utilities.dates import now_colombo
 
 
-class PurchaseInvoice(Base, TimestampMixin):
-    __tablename__ = "purchase_invoices"
-
-    purchase_number = Column(String(50), unique=True, nullable=False, index=True)
-    supplier_invoice_no = Column(String(100), nullable=True)
-    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
-    purchase_date = Column(DateTime, default=now_colombo, nullable=False, index=True)
-    total_amount_cents = Column(Integer, nullable=False)
-    amount_paid_cents = Column(Integer, default=0, nullable=False)
-    payment_method = Column(String(30), default="CREDIT", nullable=False)
-    status = Column(String(20), default="POSTED", nullable=False)
-    due_date = Column(Date, nullable=True)
-    notes = Column(Text, nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-
-    supplier = relationship("Supplier", back_populates="purchases")
-    items = relationship("PurchaseInvoiceItem", back_populates="purchase", cascade="all, delete-orphan")
-    payment_allocations = relationship("SupplierPaymentAllocation", back_populates="purchase_invoice")
-
-
-class PurchaseInvoiceItem(Base, TimestampMixin):
-    __tablename__ = "purchase_invoice_items"
-
-    purchase_id = Column(Integer, ForeignKey("purchase_invoices.id"), nullable=False, index=True)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
-    packaging_unit_id = Column(Integer, ForeignKey("packaging_units.id"), nullable=True)
-    unit_factor = Column(Integer, default=1, nullable=False)
-    quantity = Column(Integer, nullable=False)
-    base_quantity = Column(Integer, nullable=False)
-    unit_cost_cents = Column(Integer, nullable=False)  # Cost per packaging unit
-    total_cost_cents = Column(Integer, nullable=False)
-    batch_number = Column(String(50), nullable=True)
-    expiry_date = Column(Date, nullable=True)
-
-    purchase = relationship("PurchaseInvoice", back_populates="items")
-    product = relationship("Product")
-
-
-class ProductionBatch(Base, TimestampMixin):
-    """Production of non-returnable bottles (500ml, 1L, 1.5L, 5L)."""
-    __tablename__ = "production_batches"
-
-    batch_number = Column(String(50), unique=True, nullable=False, index=True)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
-    date = Column(DateTime, default=now_colombo, nullable=False, index=True)
-    quantity_produced = Column(Integer, nullable=False)
-    quantity_rejected = Column(Integer, default=0, nullable=False)
-    
-    direct_materials_cents = Column(Integer, default=0, nullable=False)
-    packaging_costs_cents = Column(Integer, default=0, nullable=False)
-    direct_labour_cents = Column(Integer, default=0, nullable=False)
-    water_treatment_cents = Column(Integer, default=0, nullable=False)
-    other_costs_cents = Column(Integer, default=0, nullable=False)
-    total_cost_cents = Column(Integer, default=0, nullable=False)
-    unit_cost_cents = Column(Integer, default=0, nullable=False)
-    
-    inventory_batch_id = Column(Integer, ForeignKey("inventory_batches.id"), nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    notes = Column(Text, nullable=True)
-
-    product = relationship("Product")
-
-
-class ExpenseCategory(Base, TimestampMixin):
+class ExpenseCategory(Base):
+    """Expense categories mapped to PostgreSQL expense_categories table."""
     __tablename__ = "expense_categories"
 
-    name = Column(String(100), unique=True, nullable=False)
-    is_operating = Column(Boolean, default=True, nullable=False)
-    description = Column(Text, nullable=True)
-    expenses = relationship("Expense", back_populates="category")
-
-
-class Expense(Base, TimestampMixin):
-    __tablename__ = "expenses"
-
-    date = Column(DateTime, default=now_colombo, nullable=False, index=True)
-    category_id = Column(Integer, ForeignKey("expense_categories.id"), nullable=False, index=True)
-    description = Column(String(255), nullable=False)
-    amount_cents = Column(Integer, nullable=False)
-    payment_method = Column(String(30), default="CASH", nullable=False)
-    payee = Column(String(150), nullable=True)
-    reference_no = Column(String(100), nullable=True)
-    is_paid = Column(Boolean, default=True, nullable=False)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    notes = Column(Text, nullable=True)
-
-    category = relationship("ExpenseCategory", back_populates="expenses")
-
-
-class FinancialAccount(Base, TimestampMixin):
-    __tablename__ = "financial_accounts"
-
-    code = Column(String(20), unique=True, nullable=False, index=True)
-    name = Column(String(100), nullable=False)
-    account_type = Column(String(20), nullable=False)  # ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE
+    expense_category_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    expense_category_name = Column(String(100), nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
 
+    id = synonym("expense_category_id")
+    name = synonym("expense_category_name")
 
-class JournalEntry(Base, TimestampMixin):
-    __tablename__ = "journal_entries"
+    def __init__(self, **kwargs):
+        super().__init__()
+        if "name" in kwargs:
+            self.expense_category_name = kwargs.pop("name")
+        for k, v in kwargs.items():
+            setattr(self, k, v)
 
-    entry_number = Column(String(50), unique=True, nullable=False, index=True)
-    date = Column(DateTime, default=now_colombo, nullable=False, index=True)
-    reference_type = Column(String(50), nullable=True)
-    reference_id = Column(Integer, nullable=True)
-    description = Column(Text, nullable=False)
-    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-
-    lines = relationship("JournalLine", back_populates="journal_entry", cascade="all, delete-orphan")
-
-
-class JournalLine(Base, TimestampMixin):
-    __tablename__ = "journal_lines"
-
-    journal_entry_id = Column(Integer, ForeignKey("journal_entries.id"), nullable=False, index=True)
-    account_id = Column(Integer, ForeignKey("financial_accounts.id"), nullable=False)
-    debit_cents = Column(Integer, default=0, nullable=False)
-    credit_cents = Column(Integer, default=0, nullable=False)
-    memo = Column(String(255), nullable=True)
-
-    journal_entry = relationship("JournalEntry", back_populates="lines")
-    account = relationship("FinancialAccount")
+    @property
+    def is_operating(self) -> bool:
+        return True
 
 
-class AuditLog(Base, TimestampMixin):
-    """Append-only audit trail."""
-    __tablename__ = "audit_logs"
+class Expense(Base):
+    """Expenses mapped to PostgreSQL expenses table."""
+    __tablename__ = "expenses"
 
-    user_id = Column(Integer, nullable=True)
-    user_name = Column(String(100), nullable=True)
-    role = Column(String(20), nullable=True)
-    timestamp = Column(DateTime, default=now_colombo, nullable=False, index=True)
-    action_type = Column(String(50), nullable=False, index=True)  # INVOICE_CREATE, CANCEL, PAYMENT, REFILL, etc.
-    entity_name = Column(String(50), nullable=False)              # SalesInvoice, Customer, Batch
-    entity_id = Column(Integer, nullable=True)
-    reference_no = Column(String(100), nullable=True, index=True)
-    old_values = Column(Text, nullable=True)
-    new_values = Column(Text, nullable=True)
-    reason = Column(String(255), nullable=True)
+    expense_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    expense_date = Column(Date, default=now_colombo, nullable=False, index=True)
+    expense_category_id = Column(UUID(as_uuid=True), ForeignKey("expense_categories.expense_category_id"), nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
+    notes = Column(Text, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("app_users.user_id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=now_colombo, nullable=False)
+
+    category = relationship("ExpenseCategory")
+    creator = relationship("User")
+
+    id = synonym("expense_id")
+    category_id = synonym("expense_category_id")
+    date = synonym("expense_date")
+
+    def __init__(self, **kwargs):
+        super().__init__()
+        from app.database.connection import execute_scalar
+        if "category_id" in kwargs:
+            self.expense_category_id = kwargs.pop("category_id")
+        if "amount_cents" in kwargs:
+            self.amount = Decimal(kwargs.pop("amount_cents")) / Decimal(100)
+        if "description" in kwargs:
+            self.notes = kwargs.pop("description")
+        if "created_by" not in kwargs:
+            uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
+            if uid:
+                self.created_by = uid
+        kwargs.pop("payment_method", None)
+        for k, v in kwargs.items():
+            setattr(self, k, v)
+
+    @property
+    def amount_cents(self) -> int:
+        return int(round(float(self.amount or 0) * 100))
+
+    @amount_cents.setter
+    def amount_cents(self, cents: int):
+        self.amount = Decimal(cents) / Decimal(100)
+
+    @hybrid_property
+    def payment_method(self) -> str:
+        return "CASH"
+
+    @payment_method.expression
+    def payment_method(cls):
+        return literal("CASH")
+
+    @hybrid_property
+    def is_paid(self) -> bool:
+        return True
+
+    @is_paid.expression
+    def is_paid(cls):
+        return literal(True)
 
 
-class DailyCashClosing(Base, TimestampMixin):
+class DailyCashClosing(AuxBase):
     """Daily cash drawer physical reconciliation record."""
     __tablename__ = "daily_cash_closings"
 
+    id = Column(Integer, primary_key=True, autoincrement=True)
     closing_number = Column(String(50), unique=True, nullable=False, index=True)
     closing_date = Column(Date, unique=True, nullable=False, index=True)
     opening_cash_cents = Column(Integer, default=0, nullable=False)
@@ -165,38 +113,40 @@ class DailyCashClosing(Base, TimestampMixin):
     cash_withdrawals_cents = Column(Integer, default=0, nullable=False)
     expected_cash_cents = Column(Integer, default=0, nullable=False)
     counted_cash_cents = Column(Integer, default=0, nullable=False)
-    difference_cents = Column(Integer, default=0, nullable=False)  # Counted - Expected
-    status = Column(String(20), default="BALANCED", nullable=False)  # BALANCED, SHORTAGE, EXCESS
-    denomination_json = Column(Text, nullable=True)  # JSON breakdown of note/coin counts
+    difference_cents = Column(Integer, default=0, nullable=False)
+    status = Column(String(20), default="BALANCED", nullable=False)
+    denomination_json = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_id = Column(String(50), nullable=True)
 
 
-class DeliverySheet(Base, TimestampMixin):
+class DeliverySheet(AuxBase):
     """Daily delivery route sheet."""
     __tablename__ = "delivery_sheets"
 
+    id = Column(Integer, primary_key=True, autoincrement=True)
     sheet_number = Column(String(50), unique=True, nullable=False, index=True)
     delivery_date = Column(Date, nullable=False, index=True)
-    route_id = Column(Integer, ForeignKey("delivery_routes.id"), nullable=True)
+    route_id = Column(String(50), nullable=True)
     driver_name = Column(String(100), nullable=True)
     vehicle_number = Column(String(50), nullable=True)
-    status = Column(String(20), default="PENDING", nullable=False)  # PENDING, IN_PROGRESS, COMPLETED, CANCELLED
+    status = Column(String(20), default="PENDING", nullable=False)
     notes = Column(Text, nullable=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_id = Column(String(50), nullable=True)
 
     items = relationship("DeliverySheetItem", back_populates="sheet", cascade="all, delete-orphan")
 
 
-class DeliverySheetItem(Base, TimestampMixin):
+class DeliverySheetItem(AuxBase):
     """Line item in delivery sheet."""
     __tablename__ = "delivery_sheet_items"
 
+    id = Column(Integer, primary_key=True, autoincrement=True)
     sheet_id = Column(Integer, ForeignKey("delivery_sheets.id"), nullable=False, index=True)
-    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
-    invoice_id = Column(Integer, ForeignKey("sales_invoices.id"), nullable=True)
+    customer_id = Column(String(50), nullable=False, index=True)
+    invoice_id = Column(String(50), nullable=True)
     stop_number = Column(Integer, default=1, nullable=False)
-    status = Column(String(20), default="PENDING", nullable=False)  # PENDING, DELIVERED, CANCELLED, RESCHEDULED
+    status = Column(String(20), default="PENDING", nullable=False)
     full_19l_delivered = Column(Integer, default=0, nullable=False)
     empty_19l_collected = Column(Integer, default=0, nullable=False)
     payment_collected_cents = Column(Integer, default=0, nullable=False)
@@ -204,6 +154,106 @@ class DeliverySheetItem(Base, TimestampMixin):
     notes = Column(String(255), nullable=True)
 
     sheet = relationship("DeliverySheet", back_populates="items")
-    customer = relationship("Customer")
-    invoice = relationship("SalesInvoice")
 
+    @property
+    def customer(self):
+        from app.database.connection import get_db_session
+        from app.database.models.customer import Customer
+        with get_db_session() as s:
+            return s.query(Customer).filter_by(customer_id=self.customer_id).first()
+
+    @property
+    def invoice(self):
+        from app.database.connection import get_db_session
+        from app.database.models.sales import SalesInvoice
+        if not self.invoice_id:
+            return None
+        with get_db_session() as s:
+            return s.query(SalesInvoice).filter_by(sale_id=self.invoice_id).first()
+
+
+class PurchaseInvoice(AuxBase):
+    __tablename__ = "purchase_invoices"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    purchase_number = Column(String(50), unique=True, nullable=False, index=True)
+    supplier_invoice_no = Column(String(100), nullable=True)
+    supplier_id = Column(String(50), nullable=True)
+    purchase_date = Column(DateTime, default=now_colombo, nullable=False)
+    total_amount_cents = Column(Integer, default=0, nullable=False)
+    amount_paid_cents = Column(Integer, default=0, nullable=False)
+    payment_method = Column(String(30), default="CREDIT", nullable=False)
+    status = Column(String(20), default="POSTED", nullable=False)
+    due_date = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    user_id = Column(String(50), nullable=True)
+
+    @property
+    def supplier(self):
+        from app.database.connection import get_db_session
+        from app.database.models.supplier import Supplier
+        if not self.supplier_id:
+            return None
+        with get_db_session() as s:
+            return s.query(Supplier).filter_by(supplier_id=self.supplier_id).first()
+
+
+class PurchaseInvoiceItem(AuxBase):
+    __tablename__ = "purchase_invoice_items"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    purchase_id = Column(Integer, ForeignKey("purchase_invoices.id"), nullable=False, index=True)
+    product_id = Column(String(50), nullable=True)
+    quantity = Column(Integer, default=0, nullable=False)
+    base_quantity = Column(Integer, default=0, nullable=False)
+    unit_cost_cents = Column(Integer, default=0, nullable=False)
+    total_cost_cents = Column(Integer, default=0, nullable=False)
+    batch_number = Column(String(50), nullable=True)
+
+
+class ProductionBatch(AuxBase):
+    __tablename__ = "production_batches"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_number = Column(String(50), unique=True, nullable=False, index=True)
+    product_id = Column(String(50), nullable=True)
+    date = Column(DateTime, default=now_colombo, nullable=False)
+    quantity_produced = Column(Integer, default=0, nullable=False)
+    quantity_rejected = Column(Integer, default=0, nullable=False)
+    total_cost_cents = Column(Integer, default=0, nullable=False)
+    unit_cost_cents = Column(Integer, default=0, nullable=False)
+    notes = Column(Text, nullable=True)
+
+
+class FinancialAccount(AuxBase):
+    __tablename__ = "financial_accounts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(50), unique=True, nullable=False)
+    name = Column(String(100), nullable=False)
+    type = Column(String(50), nullable=False)
+    balance_cents = Column(Integer, default=0, nullable=False)
+
+
+class JournalEntry(AuxBase):
+    __tablename__ = "journal_entries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    entry_number = Column(String(50), unique=True, nullable=False)
+    date = Column(DateTime, default=now_colombo, nullable=False)
+    description = Column(Text, nullable=False)
+
+
+class JournalLine(AuxBase):
+    __tablename__ = "journal_lines"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    journal_entry_id = Column(Integer, ForeignKey("journal_entries.id"), nullable=False)
+    account_id = Column(Integer, ForeignKey("financial_accounts.id"), nullable=False)
+    debit_cents = Column(Integer, default=0, nullable=False)
+    credit_cents = Column(Integer, default=0, nullable=False)
+
+
+from app.database.models.auth import AuditLog
+
+AuxBase.metadata.create_all(aux_engine)

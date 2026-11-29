@@ -1,18 +1,23 @@
 """Suppliers Management Page with Safe Removal, Archiving, and Payables."""
 
+import logging
+from decimal import Decimal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QFrame, QMessageBox, QDialog,
     QFormLayout, QLineEdit, QComboBox
 )
 from PySide6.QtCore import Qt
+from sqlalchemy import text
 from app.database.connection import get_db_session
 from app.database.models.supplier import Supplier
-from app.database.models.payment import SupplierLedgerEntry
 from app.services.purchase_service import PurchaseService
+from app.ui.dialogs.pay_supplier_dialog import PaySupplierDialog
 from app.utilities.currency import format_currency
 from app.utilities.validators import validate_name, validate_phone_number
 from app.localization.translator import t
+
+logger = logging.getLogger(__name__)
 
 
 class SupplierDialog(QDialog):
@@ -132,6 +137,11 @@ class SuppliersPage(QWidget):
         self.btn_add.clicked.connect(self.action_add_supplier)
         top_bar.addWidget(self.btn_add)
 
+        self.btn_pay = QPushButton(t("btn_pay_supplier", "💳 Pay Supplier"))
+        self.btn_pay.setStyleSheet("background-color: #0284C7; color: white; font-weight: bold; border-radius: 6px; padding: 6px 12px;")
+        self.btn_pay.clicked.connect(lambda: self.action_pay_supplier())
+        top_bar.addWidget(self.btn_pay)
+
         self.btn_refresh = QPushButton(t("btn_refresh", "Refresh"))
         self.btn_refresh.setObjectName("SecondaryButton")
         self.btn_refresh.clicked.connect(self.load_suppliers)
@@ -183,6 +193,15 @@ class SuppliersPage(QWidget):
         status_mode = self.cmb_status_filter.currentData() if hasattr(self, 'cmb_status_filter') else "ACTIVE"
 
         with get_db_session() as session:
+            # Query supplier balances directly from PostgreSQL view v_supplier_balances
+            supplier_balances = {}
+            try:
+                res = session.execute(text("SELECT supplier_id, you_owe FROM v_supplier_balances")).fetchall()
+                for row_b in res:
+                    supplier_balances[str(row_b[0])] = Decimal(str(row_b[1]))
+            except Exception as e:
+                logger.warning("Could not fetch v_supplier_balances: %s", e)
+
             q = session.query(Supplier)
             if status_mode == "ACTIVE":
                 q = q.filter(Supplier.is_active == True)
@@ -198,14 +217,12 @@ class SuppliersPage(QWidget):
                 self.table_suppliers.setItem(row, 2, QTableWidgetItem(s.phone))
                 self.table_suppliers.setItem(row, 3, QTableWidgetItem(s.email or "-"))
 
-                last_entry = (
-                    session.query(SupplierLedgerEntry)
-                    .filter_by(supplier_id=s.id)
-                    .order_by(SupplierLedgerEntry.id.desc())
-                    .first()
-                )
-                bal = last_entry.running_balance_cents if last_entry else 0
-                self.table_suppliers.setItem(row, 4, QTableWidgetItem(format_currency(bal)))
+                bal = supplier_balances.get(str(s.id), Decimal("0.00"))
+                bal_item = QTableWidgetItem(f"Rs. {bal:,.2f}")
+                bal_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                if bal > 0:
+                    bal_item.setForeground(Qt.red)
+                self.table_suppliers.setItem(row, 4, bal_item)
 
                 # Status badge
                 status_item = QTableWidgetItem(t("active", "Active") if s.is_active else t("inactive", "Archived"))
@@ -214,13 +231,19 @@ class SuppliersPage(QWidget):
                     status_item.setForeground(Qt.gray)
                 self.table_suppliers.setItem(row, 5, status_item)
 
-                # Action button (Remove or Reactivate)
+                # Action buttons (Pay, Remove or Reactivate)
                 btn_widget = QWidget()
                 b_layout = QHBoxLayout(btn_widget)
                 b_layout.setContentsMargins(4, 2, 4, 2)
                 b_layout.setSpacing(6)
 
                 if s.is_active:
+                    btn_pay = QPushButton("💳 Pay")
+                    btn_pay.setStyleSheet("background-color: #0284C7; color: white; border-radius: 4px; padding: 3px 8px; font-size: 11px;")
+                    btn_pay.setToolTip(f"Record payment to {s.name}")
+                    btn_pay.clicked.connect(lambda _, sid=s.id: self.action_pay_supplier(sid))
+                    b_layout.addWidget(btn_pay)
+
                     btn_rem = QPushButton("🗑 Remove")
                     btn_rem.setProperty("class", "ActionBtnRemove")
                     btn_rem.setToolTip("Safely archive or delete supplier")
@@ -234,6 +257,11 @@ class SuppliersPage(QWidget):
                     b_layout.addWidget(btn_act)
 
                 self.table_suppliers.setCellWidget(row, 6, btn_widget)
+
+    def action_pay_supplier(self, supplier_id=None):
+        dlg = PaySupplierDialog(self, default_supplier_id=supplier_id)
+        if dlg.exec():
+            self.load_suppliers()
 
     def action_add_supplier(self):
         dlg = SupplierDialog(self)
