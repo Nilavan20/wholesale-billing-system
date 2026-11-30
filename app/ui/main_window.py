@@ -27,6 +27,7 @@ from app.ui.settings_page import SettingsPage
 from app.services.auth_service import AuthService
 from app.database.models.auth import User
 from app.ui.dialogs.lock_screen_dialog import LockScreenDialog
+from app.ui.dialogs.login_dialog import LoginDialog
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QLineEdit, QMessageBox
 from app.localization.translator import t, set_language, get_language
@@ -151,6 +152,13 @@ class MainWindow(QMainWindow):
         self.btn_lock.clicked.connect(self.action_lock_screen)
         th_layout.addWidget(self.btn_lock)
 
+        # Switch User / Sign Out Button
+        self.btn_logout = QPushButton(t("btn_switch_user", "🚪 Sign Out"))
+        self.btn_logout.setObjectName("SecondaryButton")
+        self.btn_logout.setToolTip("Sign out and switch user")
+        self.btn_logout.clicked.connect(self.action_switch_user)
+        th_layout.addWidget(self.btn_logout)
+
         content_layout.addWidget(top_header)
 
         # Stacked Pages
@@ -219,6 +227,31 @@ class MainWindow(QMainWindow):
 
     def navigate_to(self, page_id: str):
         if page_id in self.pages_map:
+            # Enforce role-based permission checks before navigation
+            curr = AuthService.get_current_user()
+            role = (curr.role if curr and curr.role else "EMPLOYEE").upper()
+            is_owner = (role == "OWNER")
+            is_mgr = (role in ("OWNER", "MANAGER"))
+
+            cashier_restricted = {"stock", "purchases", "suppliers", "expenses", "reports", "history", "settings"}
+            manager_restricted = {"settings"}
+
+            if not is_mgr and page_id in cashier_restricted:
+                QMessageBox.warning(
+                    self,
+                    t("access_denied_title", "Access Denied"),
+                    t("access_denied_cashier", "You do not have permission to access this module.\nOwner or Manager privilege is required.")
+                )
+                return
+
+            if not is_owner and page_id in manager_restricted:
+                QMessageBox.warning(
+                    self,
+                    t("access_denied_title", "Access Denied"),
+                    t("access_denied_manager", "Settings and database administrative features require Owner privilege.")
+                )
+                return
+
             idx, widget = self.pages_map[page_id]
             self.pages_stack.setCurrentIndex(idx)
             if page_id in self.nav_buttons:
@@ -245,6 +278,57 @@ class MainWindow(QMainWindow):
                 widget.load_audit_logs()
             elif hasattr(widget, "load_all_reports"):
                 widget.load_all_reports()
+
+    def update_user_display(self):
+        """Update top bar user badge with active authenticated username and role."""
+        curr = AuthService.get_current_user()
+        if curr:
+            try:
+                name = curr.full_name or curr.username
+                role = (curr.role or "Employee").upper()
+            except Exception:
+                try:
+                    with get_db_session() as s:
+                        u = s.get(User, curr.id)
+                        name = (u.full_name or u.username) if u else "User"
+                        role = (u.role or "Employee").upper() if u else "EMPLOYEE"
+                except Exception:
+                    name = "User"
+                    role = "OWNER"
+            self.lbl_user.setText(f"👤 {name} ({role})")
+        else:
+            self.lbl_user.setText("👤 Guest")
+
+    def apply_role_permissions(self):
+        """Enable or disable sidebar buttons based on active user role permissions."""
+        curr = AuthService.get_current_user()
+        role = "EMPLOYEE"
+        if curr:
+            try:
+                role = (curr.role if curr.role else "EMPLOYEE").upper()
+            except Exception:
+                try:
+                    with get_db_session() as s:
+                        u = s.get(User, curr.id)
+                        role = (u.role if u and u.role else "EMPLOYEE").upper()
+                except Exception:
+                    role = "OWNER"
+        is_owner = (role == "OWNER")
+        is_mgr = (role in ("OWNER", "MANAGER"))
+
+        cashier_restricted = {"stock", "purchases", "suppliers", "expenses", "reports", "history", "settings"}
+        manager_restricted = {"settings"}
+
+        for page_id, btn in self.nav_buttons.items():
+            if not is_mgr and page_id in cashier_restricted:
+                btn.setEnabled(False)
+                btn.setToolTip("Restricted: Manager or Owner privilege required")
+            elif not is_owner and page_id in manager_restricted:
+                btn.setEnabled(False)
+                btn.setToolTip("Restricted: Owner privilege required")
+            else:
+                btn.setEnabled(True)
+                btn.setToolTip("")
 
     def load_profile_branding(self):
         with get_db_session() as session:
@@ -279,6 +363,8 @@ class MainWindow(QMainWindow):
         self.btn_lang.setText("Language: English" if get_language() == "en" else "Language: தமிழ் (Tamil)")
         if hasattr(self, 'btn_lock'):
             self.btn_lock.setText(t("btn_lock_screen", "🔒 Lock Screen"))
+        if hasattr(self, 'btn_logout'):
+            self.btn_logout.setText(t("btn_switch_user", "🚪 Sign Out"))
 
         # Cascade to all registered pages
         for page_id, (idx, widget) in self.pages_map.items():
@@ -307,23 +393,42 @@ class MainWindow(QMainWindow):
                 self.refresh_all_pages()
 
     def init_user_session(self):
-        """User-friendly auto-login session on this PC without annoying prompts."""
+        """Check for active remembered session; apply role permissions."""
         with get_db_session() as session:
             ok, user, _ = AuthService.try_auto_login(session)
-            if not ok or not user:
-                owner = session.query(User).filter_by(role="OWNER", is_active=True).first()
-                if not owner:
-                    owner = session.query(User).filter_by(is_active=True).first()
-                if owner:
-                    AuthService.set_current_user(owner)
-                    token = owner.remember_token or "owner_token_2026"
-                    owner.remember_token = token
-                    AuthService._save_remember_session(owner.id, token, owner.username)
-                    session.commit()
-                    user = owner
+            if ok and user:
+                AuthService.set_current_user(user)
 
-            if user:
-                self.lbl_user.setText(f"👤 {user.full_name} ({user.role})")
+        self.update_user_display()
+        self.apply_role_permissions()
+
+    def action_switch_user(self):
+        """Proper sign out and switch user workflow returning to the login dialog."""
+        reply = QMessageBox.question(
+            self,
+            t("sign_out_title", "Sign Out"),
+            t("sign_out_confirm", "Are you sure you want to sign out and switch user?"),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            AuthService.logout()
+            self.centralWidget().setEnabled(False)
+            try:
+                dlg = LoginDialog(self, is_switch_user=True)
+                if dlg.exec() == QDialog.Accepted and AuthService.get_current_user():
+                    self.update_user_display()
+                    self.apply_role_permissions()
+                    self.refresh_all_pages()
+                    curr_role = AuthService.get_current_role()
+                    if curr_role == "EMPLOYEE":
+                        self.navigate_to("sales")
+                    else:
+                        self.navigate_to("dashboard")
+                else:
+                    QApplication.instance().quit()
+            finally:
+                self.centralWidget().setEnabled(True)
 
     def eventFilter(self, obj, event):
         """Reset the inactivity auto-lock timer on any user keyboard/mouse activity."""
@@ -345,18 +450,33 @@ class MainWindow(QMainWindow):
         if hasattr(self, "idle_timer"):
             self.idle_timer.stop()
         AuthService.lock_screen()
-        # Disable interaction on the underlying main application while locked
         self.centralWidget().setEnabled(False)
+        switch_requested = False
         try:
             dlg = LockScreenDialog(self)
             dlg.exec()
+            switch_requested = getattr(dlg, "_switch_user_requested", False)
         finally:
             self.centralWidget().setEnabled(True)
             if hasattr(self, "idle_timer"):
                 self.idle_timer.start()
-            curr = AuthService.get_current_user()
-            if curr:
-                self.lbl_user.setText(f"👤 {curr.full_name} ({curr.role})")
-            else:
-                self.init_user_session()
 
+        if switch_requested:
+            self.centralWidget().setEnabled(False)
+            try:
+                login_dlg = LoginDialog(self, is_switch_user=True)
+                if login_dlg.exec() == QDialog.Accepted and AuthService.get_current_user():
+                    self.update_user_display()
+                    self.apply_role_permissions()
+                    self.refresh_all_pages()
+                    if AuthService.get_current_role() == "EMPLOYEE":
+                        self.navigate_to("sales")
+                    else:
+                        self.navigate_to("dashboard")
+                else:
+                    QApplication.instance().quit()
+            finally:
+                self.centralWidget().setEnabled(True)
+        else:
+            self.update_user_display()
+            self.apply_role_permissions()

@@ -160,12 +160,6 @@ class LockScreenDialog(QDialog):
         self.btn_switch.clicked.connect(self.action_switch_user)
         card_layout.addWidget(self.btn_switch)
 
-        # Hint text
-        self.lbl_hint = QLabel(t("lock_hint", "Owner PIN: 1234 or Password: admin123"))
-        self.lbl_hint.setStyleSheet("color: #94A3B8; font-size: 11px; border: none; background: transparent;")
-        self.lbl_hint.setAlignment(Qt.AlignCenter)
-        card_layout.addWidget(self.lbl_hint)
-
         main_layout.addWidget(card)
 
     def showEvent(self, event):

@@ -54,7 +54,7 @@ class BackupService:
         is_postgres = str(eng.url).startswith("postgresql")
 
         if is_postgres:
-            filename = custom_name or f"wholesale_billing_backup_{timestamp_str}.db"
+            filename = custom_name or f"wholesale_billing_backup_{timestamp_str}.dump"
             dest_file = target_dir / filename
 
             # Parse database parameters
@@ -73,6 +73,8 @@ class BackupService:
                 "-U", db_user,
                 "-F", "c",
                 "-b",
+                "-O",
+                "-x",
                 "-v",
                 "-f", str(dest_file),
                 db_name
@@ -111,7 +113,7 @@ class BackupService:
             return []
 
         backups = []
-        for ext in ("*.dump", "*.sql", "*.db"):
+        for ext in ("*.dump", "*.backup", "*.sql", "*.db"):
             for f in d.glob(ext):
                 try:
                     stat = f.stat()

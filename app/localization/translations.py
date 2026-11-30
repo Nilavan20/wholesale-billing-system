@@ -57,13 +57,27 @@ TRANSLATIONS = {
         "btn_whatsapp": "📲 Share via WhatsApp",
         "btn_lock_screen": "🔒 Lock Screen",
 
-        # Screen Lock
+        # Screen Lock & Auth
         "screen_locked": "Terminal Locked",
         "enter_pin_or_pass": "Enter 4-digit PIN or Password to unlock:",
         "btn_unlock": "🔓 Unlock Terminal",
         "btn_switch_user": "🚪 Switch User / Sign Out",
-        "lock_hint": "Owner PIN: 1234 or Password: admin123",
+        "lock_hint": "Enter your authorized PIN or password",
         "invalid_credentials": "Invalid PIN or password. Try again.",
+        "login_switch_user": "Switch User / Sign In to Terminal",
+        "login_welcome": "Wholesale Billing & Stock Management System",
+        "username": "Username:",
+        "password_or_pin": "Password or PIN:",
+        "tab_credentials": "Username & Password",
+        "enter_quick_pin": "Enter 4-digit PIN:",
+        "tab_quick_pin": "Quick PIN",
+        "remember_this_pc": "Remember login on this computer",
+        "btn_sign_in": "Sign In →",
+        "sign_out_title": "Sign Out",
+        "sign_out_confirm": "Are you sure you want to sign out and switch user?",
+        "access_denied_title": "Access Denied",
+        "access_denied_cashier": "You do not have permission to access this module.\nOwner or Manager privilege is required.",
+        "access_denied_manager": "Settings and database administrative features require Owner privilege.",
 
         # Search, Filter & Status
         "search": "Search:",
@@ -333,13 +347,27 @@ TRANSLATIONS = {
         "btn_whatsapp": "📲 WhatsApp வழியே பகிரவும்",
         "btn_lock_screen": "🔒 திரை பூட்டு",
 
-        # Screen Lock
+        # Screen Lock & Auth
         "screen_locked": "பயன்பாடு பூட்டப்பட்டுள்ளது",
         "enter_pin_or_pass": "திறக்க 4-இலக்க PIN அல்லது கடவுச்சொல்லை உள்ளிடவும்:",
         "btn_unlock": "🔓 திறக்க",
         "btn_switch_user": "🚪 பயனர் மாற்று / வெளியேறு",
-        "lock_hint": "உரிமையாளர் PIN: 1234 அல்லது கடவுச்சொல்: admin123",
+        "lock_hint": "அங்கீகரிக்கப்பட்ட PIN அல்லது கடவுச்சொல்லை உள்ளிடவும்",
         "invalid_credentials": "தவறான PIN அல்லது கடவுச்சொல். மீண்டும் முயற்சிக்கவும்.",
+        "login_switch_user": "பயனர் மாற்று / முனையத்தில் உள்நுழையவும்",
+        "login_welcome": "மொத்த விற்பனை பில்லிங் & சரக்கு மேலாண்மை அமைப்பு",
+        "username": "பயனர் பெயர்:",
+        "password_or_pin": "கடவுச்சொல் அல்லது PIN:",
+        "tab_credentials": "பயனர் பெயர் & கடவுச்சொல்",
+        "enter_quick_pin": "4-இலக்க PIN உள்ளிடவும்:",
+        "tab_quick_pin": "விரைவு PIN",
+        "remember_this_pc": "இந்த கணினியில் உள்நுழைவை நினைவில் கொள்க",
+        "btn_sign_in": "உள்நுழைக →",
+        "sign_out_title": "வெளியேறு",
+        "sign_out_confirm": "நிச்சயமாக வெளியேறி பயனரை மாற்ற விரும்புகிறீர்களா?",
+        "access_denied_title": "அணுகல் மறுக்கப்பட்டது",
+        "access_denied_cashier": "இந்த தொகுதிக்கு உங்களுக்கு அனுமதி இல்லை.\nஉரிமையாளர் அல்லது மேலாளர் அனுமதி தேவை.",
+        "access_denied_manager": "அமைப்புகள் மற்றும் நிர்வாக அம்சங்களுக்கு உரிமையாளர் அனுமதி தேவை.",
 
         # Search, Filter & Status
         "search": "தேடுக:",

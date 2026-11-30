@@ -7,13 +7,15 @@ from pathlib import Path
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QDialog
 from PySide6.QtGui import QIcon
 from PySide6.QtCore import Qt, QCoreApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from app.config.settings import APP_NAME, APP_VERSION, APP_AUTHOR, DATABASE_URL, ASSETS_DIR
-from app.database.connection import get_engine, check_database_connectivity, check_database_integrity
+from app.database.connection import get_engine, check_database_connectivity, check_database_integrity, get_db_session
 from app.database.migrations.migration_manager import init_database
+from app.services.auth_service import AuthService
+from app.ui.dialogs.login_dialog import LoginDialog
 from app.ui.main_window import MainWindow
 from app.ui.theme import apply_app_theme
 from app.utilities.logger import logger
@@ -92,6 +94,20 @@ def main():
             f"Unable to initialize database at:\n{masked_url}\n\nTechnical details:\n{str(e)}"
         )
         sys.exit(1)
+
+    # Check if a remembered session exists on this machine; otherwise prompt for login
+    authenticated = False
+    with get_db_session() as session:
+        ok, user, _ = AuthService.try_auto_login(session)
+        if ok and user:
+            AuthService.set_current_user(user)
+            authenticated = True
+
+    if not authenticated:
+        login_dlg = LoginDialog()
+        if login_dlg.exec() != QDialog.Accepted or not AuthService.get_current_user():
+            logger.info("Application closed at login prompt.")
+            sys.exit(0)
 
     # Create and display Main Window in full screen / maximized view
     window = MainWindow()

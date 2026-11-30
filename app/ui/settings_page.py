@@ -167,25 +167,26 @@ class SettingsPage(QWidget):
         ])
 
     def load_settings(self):
-        with get_db_session() as session:
-            p = session.query(BusinessProfile).first()
-            if p:
-                self.txt_biz_name.setText(p.business_name or "")
-                self.txt_address.setText(p.address or "")
-                self.txt_phone.setText(p.phone or "")
-                self.txt_email.setText(p.email or "")
-                self.txt_prefix.setText(p.invoice_prefix or "INV-")
+        from app.database.models.auth import get_business_profile
+        p = get_business_profile()
+        if p:
+            self.txt_biz_name.setText(p.business_name or "")
+            self.txt_address.setText(p.address or "")
+            self.txt_phone.setText(p.phone or "")
+            self.txt_email.setText(p.email or "")
+            self.txt_prefix.setText(p.invoice_prefix or "INV-")
 
-                # Language
-                idx = self.cmb_lang.findData(p.language)
-                if idx >= 0:
-                    self.cmb_lang.setCurrentIndex(idx)
+            # Language
+            idx = self.cmb_lang.findData(p.language)
+            if idx >= 0:
+                self.cmb_lang.setCurrentIndex(idx)
 
-                # Backup directory
-                configured_dir = BackupService.get_configured_backup_dir()
-                self.txt_backup_dir.setText(str(configured_dir.resolve()))
+            # Backup directory
+            configured_dir = BackupService.get_configured_backup_dir()
+            self.txt_backup_dir.setText(str(configured_dir.resolve()))
 
     def save_settings(self):
+        from app.database.models.auth import get_business_profile, save_business_profile
         raw_phone = self.txt_phone.text().strip()
         valid_phone, clean_phone, err_phone = validate_phone_number(raw_phone, required=True)
         if not valid_phone:
@@ -193,24 +194,21 @@ class SettingsPage(QWidget):
             self.txt_phone.setFocus()
             return
 
-        with get_db_session() as session:
-            p = session.query(BusinessProfile).first()
-            if not p:
-                p = BusinessProfile()
-                session.add(p)
-            p.business_name = self.txt_biz_name.text().strip() or "Pure Life Water"
-            p.address = self.txt_address.text().strip()
-            p.phone = clean_phone
-            p.email = self.txt_email.text().strip()
-            p.invoice_prefix = self.txt_prefix.text().strip() or "INV-"
-            
-            selected_folder = self.txt_backup_dir.text().strip()
-            if selected_folder:
-                p.backup_folder = selected_folder
+        p = get_business_profile()
+        p.business_name = self.txt_biz_name.text().strip() or "Pure Life Water"
+        p.address = self.txt_address.text().strip()
+        p.phone = clean_phone
+        p.email = self.txt_email.text().strip()
+        p.invoice_prefix = self.txt_prefix.text().strip() or "INV-"
 
-            lang = self.cmb_lang.currentData()
-            p.language = lang
-            set_language(lang)
+        selected_folder = self.txt_backup_dir.text().strip()
+        if selected_folder:
+            p.backup_folder = selected_folder
+
+        lang = self.cmb_lang.currentData()
+        p.language = lang
+        set_language(lang)
+        save_business_profile(p)
 
         # Dynamically trigger UI retranslation across all pages and sidebar
         if hasattr(self.main_window, "retranslate_ui"):
@@ -230,10 +228,11 @@ class SettingsPage(QWidget):
         if chosen:
             self.txt_backup_dir.setText(chosen)
             # Auto-save folder to profile
-            with get_db_session() as session:
-                p = session.query(BusinessProfile).first()
-                if p:
-                    p.backup_folder = chosen
+            from app.database.models.auth import get_business_profile, save_business_profile
+            p = get_business_profile()
+            if p:
+                p.backup_folder = chosen
+                save_business_profile(p)
             self.load_backups()
 
     def action_open_folder_explorer(self):

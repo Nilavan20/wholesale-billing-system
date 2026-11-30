@@ -61,6 +61,138 @@ class ExportService:
         return target
 
     @staticmethod
+    def _apply_table_styling(ws, headers: List[str]):
+        """Helper to apply professional header styling and auto-fit column widths."""
+        header_fill = PatternFill(start_color="0284C7", end_color="0284C7", fill_type="solid")
+        header_font = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
+        for col_num in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_num)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        for col in ws.columns:
+            max_len = max(len(str(cell.value or "")) for cell in col)
+            ws.column_dimensions[col[0].column_letter].width = max(max_len + 4, 14)
+
+    @staticmethod
+    def export_product_sales_to_excel(session: Session, file_path: Optional[Path] = None) -> Path:
+        """Export product sales, COGS, and profit report to Excel."""
+        from app.services.report_service import ReportService
+        target = file_path or (EXPORTS_DIR / f"Product_Sales_Report_{now_colombo().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Product Sales & Profit"
+
+        headers = ["Product Name", "Bottles Sold", "Revenue (Rs.)", "Cost of Goods Sold (Rs.)", "Gross Profit (Rs.)", "Profit Margin"]
+        ws.append(headers)
+
+        sales_data = ReportService.get_product_sales_report(session)
+        for s in sales_data:
+            ws.append([
+                s.get("name", "-"),
+                s.get("quantity_sold", 0),
+                s.get("revenue_display", "Rs. 0.00"),
+                s.get("cogs_display", "Rs. 0.00"),
+                s.get("gross_profit_display", "Rs. 0.00"),
+                s.get("margin_pct", "0.0%")
+            ])
+
+        ExportService._apply_table_styling(ws, headers)
+        wb.save(target)
+        return target
+
+    @staticmethod
+    def export_pl_to_excel(session: Session, file_path: Optional[Path] = None) -> Path:
+        """Export Profit & Loss Statement report to Excel."""
+        from app.services.accounting_service import AccountingService
+        from app.utilities.currency import format_currency
+        target = file_path or (EXPORTS_DIR / f"Profit_Loss_Statement_{now_colombo().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "P&L Statement"
+
+        headers = ["Financial Statement Metric", "Amount (Rs.)"]
+        ws.append(headers)
+
+        fin = AccountingService.get_financial_summary(session)
+        rows = [
+            ("Gross Sales Revenue", format_currency(fin["gross_sales_cents"])),
+            ("Less: Discounts Given", "-" + format_currency(fin["discounts_cents"])),
+            ("Add: Delivery Charges", "+" + format_currency(fin["delivery_charge_cents"])),
+            ("= Net Sales Revenue", fin["net_sales_revenue_display"]),
+            ("Less: Cost of Goods Sold (FIFO Batch Costs)", "-" + fin["cogs_display"]),
+            ("= Gross Profit", fin["gross_profit_display"]),
+            ("Less: Operating Expenses", "-" + fin["operating_expenses_display"]),
+            ("= Net Operating Profit", fin["net_operating_profit_display"]),
+            ("Credit Collections Received (Customer Payments)", fin["total_payments_received_display"])
+        ]
+        for metric, amt in rows:
+            ws.append([metric, amt])
+
+        ExportService._apply_table_styling(ws, headers)
+        wb.save(target)
+        return target
+
+    @staticmethod
+    def export_cashbook_to_excel(session: Session, file_path: Optional[Path] = None) -> Path:
+        """Export Cashbook reconciliation report to Excel."""
+        from app.services.accounting_service import AccountingService
+        from app.utilities.currency import format_currency
+        target = file_path or (EXPORTS_DIR / f"Cashbook_Report_{now_colombo().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Cashbook Reconciliation"
+
+        headers = ["Cash Flow Reconciliation Item", "Amount (Rs.)"]
+        ws.append(headers)
+
+        cb = AccountingService.get_cashbook(session)
+        rows = [
+            ("Cash Inflow: Customer Payments & Cash Sales", format_currency(cb["cash_from_customers"])),
+            ("Cash Inflow: Refundable Bottle Deposits Received", format_currency(cb["cash_from_deposits"])),
+            ("= Total Cash Inflows", cb["total_inflows_display"]),
+            ("Cash Outflow: Paid to Suppliers", "-" + format_currency(cb["cash_to_suppliers"])),
+            ("Cash Outflow: Operating Expenses Paid in Cash", "-" + format_currency(cb["cash_for_expenses"])),
+            ("Cash Outflow: Bottle Deposits Refunded to Customers", "-" + format_currency(cb["cash_for_deposit_refunds"])),
+            ("= Total Cash Outflows", "-" + cb["total_outflows_display"]),
+            ("= Net Cash Movement", cb["net_cash_movement_display"])
+        ]
+        for item, amt in rows:
+            ws.append([item, amt])
+
+        ExportService._apply_table_styling(ws, headers)
+        wb.save(target)
+        return target
+
+    @staticmethod
+    def export_customer_balances_to_excel(session: Session, file_path: Optional[Path] = None) -> Path:
+        """Export Customer accounts, balances, and 19L bottle obligations to Excel."""
+        from app.services.report_service import ReportService
+        target = file_path or (EXPORTS_DIR / f"Customer_Balances_{now_colombo().strftime('%Y%m%d_%H%M%S')}.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Customer Balances"
+
+        headers = ["Customer Code", "Customer Name", "Phone", "Area", "Credit Limit (Rs.)", "Current Balance (Rs.)", "19L Bottles Held"]
+        ws.append(headers)
+
+        cust_data = ReportService.get_customer_balances_report(session)
+        for c in cust_data:
+            ws.append([
+                c.get("code", "-"),
+                c.get("name", "-"),
+                c.get("phone", "-"),
+                c.get("area", "-"),
+                c.get("credit_limit", 0.0),
+                c.get("balance", 0.0),
+                c.get("bottles_held", 0)
+            ])
+
+        ExportService._apply_table_styling(ws, headers)
+        wb.save(target)
+        return target
+
+    @staticmethod
     def generate_import_templates(output_dir: Optional[Path] = None) -> Dict[str, Path]:
         """Generate standardized blank Excel import templates for master data."""
         d = output_dir or (EXPORTS_DIR / "templates")

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 from app.database.connection import get_db_session
-from app.database.models.customer import Customer
+from app.database.models.customer import Customer, Area
 from app.services.customer_service import CustomerService
 from app.ui.dialogs.customer_dialog import CustomerDialog
 from app.ui.dialogs.payment_dialog import PaymentDialog
@@ -77,8 +77,16 @@ class CustomersPage(QWidget):
         self.table_customers.setHorizontalHeaderLabels([
             "Code", "Customer Name", "Phone", "Area", "Financial Balance", "19L Bottles", "Status", "Actions"
         ])
-        self.table_customers.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table_customers.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeToContents)
+        header = self.table_customers.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(7, QHeaderView.ResizeToContents)
         self.table_customers.verticalHeader().setDefaultSectionSize(40)
         main_layout.addWidget(self.table_customers)
 
@@ -107,13 +115,12 @@ class CustomersPage(QWidget):
             if query_str:
                 pattern = f"%{query_str}%"
                 from sqlalchemy import or_
-                q = q.filter(
+                q = q.outerjoin(Area, Customer.area_id == Area.area_id).filter(
                     or_(
                         Customer.name.ilike(pattern),
                         Customer.phone.ilike(pattern),
                         Customer.code.ilike(pattern),
-                        Customer.business_name.ilike(pattern),
-                        Customer.area.ilike(pattern)
+                        Area.area_name.ilike(pattern)
                     )
                 )
 

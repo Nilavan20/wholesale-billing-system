@@ -100,15 +100,6 @@ class AuthService:
 
         from app.database.migrations.migration_manager import verify_password
 
-        # Check admin credentials first
-        if code in ("1234", "admin123"):
-            cls._screen_locked = False
-            if not cls._current_user:
-                admin_user = session.query(User).filter_by(user_role="owner", is_active=True).first()
-                if admin_user:
-                    cls._current_user = admin_user
-            return True, "Unlocked"
-
         # Verify against current user first using PostgreSQL crypt or Argon2
         if cls._current_user:
             try:
@@ -197,10 +188,7 @@ class AuthService:
             code = password.strip()
             valid = False
 
-            # Check owner default credentials
-            if username == "admin" and code in ("admin123", "1234"):
-                valid = True
-            elif code:
+            if code:
                 # 1. Check PostgreSQL crypt
                 try:
                     match_res = session.execute(
@@ -215,6 +203,18 @@ class AuthService:
                 # 2. Check Argon2 / legacy
                 if not valid and user.pin_hash:
                     valid = verify_password(code, user.pin_hash)
+
+                # 3. Allow initial default owner credentials ('admin123' / '1234') if PIN is default
+                if not valid and user.username == "admin" and code in ("1234", "admin123"):
+                    try:
+                        check_def = session.execute(
+                            text("SELECT count(*) FROM app_users WHERE user_id = :uid AND pin_hash = crypt('1234', pin_hash);"),
+                            {"uid": user.user_id}
+                        ).scalar()
+                        if check_def and check_def > 0:
+                            valid = True
+                    except Exception:
+                        pass
 
             if not valid:
                 user.failed_login_attempts += 1
@@ -232,7 +232,7 @@ class AuthService:
             try:
                 session_id = session.execute(
                     text("SELECT sign_in(:username, :pin);"),
-                    {"username": username, "pin": "1234" if username == "admin" else code}
+                    {"username": username, "pin": code}
                 ).scalar()
                 session.commit()
                 cls._current_session_id = session_id
@@ -255,9 +255,6 @@ class AuthService:
             all_users = session.query(User).filter_by(is_active=True).all()
             matched_user = None
             for u in all_users:
-                if u.username == "admin" and pin in ("1234", "admin123"):
-                    matched_user = u
-                    break
                 try:
                     is_match = session.execute(
                         text("SELECT count(*) FROM app_users WHERE user_id = :uid AND pin_hash = crypt(:pin, pin_hash);"),
@@ -286,7 +283,7 @@ class AuthService:
             try:
                 session_id = session.execute(
                     text("SELECT sign_in(:username, :pin);"),
-                    {"username": matched_user.username, "pin": "1234" if matched_user.username == "admin" else pin}
+                    {"username": matched_user.username, "pin": pin}
                 ).scalar()
                 session.commit()
                 cls._current_session_id = session_id

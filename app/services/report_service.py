@@ -96,13 +96,40 @@ class ReportService:
 
     @staticmethod
     def get_product_sales_report(session: Session, start_date: Optional[date] = None, end_date: Optional[date] = None) -> List[Dict[str, Any]]:
-        """Product sales and profit breakdown from v_profit_by_item."""
+        """Product sales, COGS, and profit breakdown filtered by consistent reporting period."""
+        where_clauses = ["s.status = 'completed'"]
+        params = {}
+        if start_date:
+            where_clauses.append("s.sale_date >= :start_date")
+            params["start_date"] = start_date
+        if end_date:
+            where_clauses.append("s.sale_date <= :end_date")
+            params["end_date"] = end_date
+        where_sql = " AND ".join(where_clauses)
+
+        query_sql = f"""
+            SELECT
+                p.product_name || ' - ' || t.type_name AS item,
+                COALESCE(SUM(i.quantity - i.returned_quantity), 0) AS qty_sold,
+                COALESCE(SUM((i.quantity - i.returned_quantity) * i.unit_price), 0) AS sales_value,
+                COALESCE(SUM((i.quantity - i.returned_quantity) * i.buying_price), 0) AS cost_value,
+                COALESCE(SUM((i.quantity - i.returned_quantity) * (i.unit_price - i.buying_price)), 0) AS profit,
+                CASE
+                    WHEN SUM((i.quantity - i.returned_quantity) * i.unit_price) > 0
+                    THEN ROUND((SUM((i.quantity - i.returned_quantity) * (i.unit_price - i.buying_price)) / SUM((i.quantity - i.returned_quantity) * i.unit_price) * 100)::numeric, 1)
+                    ELSE 0.0
+                END AS margin_percent
+            FROM sale_items i
+            JOIN sales s ON s.sale_id = i.sale_id
+            JOIN product_types t ON t.type_id = i.type_id
+            JOIN products p ON p.product_id = t.product_id
+            WHERE {where_sql}
+            GROUP BY p.product_name, t.type_name
+            ORDER BY item;
+        """
         rows = session.execute(
-            text(
-                "SELECT item, qty_sold, sales_value, cost_value, profit, "
-                "CASE WHEN sales_value > 0 THEN ROUND((profit / sales_value * 100)::numeric, 1) ELSE 0.0 END AS margin_percent "
-                "FROM v_profit_by_item;"
-            )
+            text(query_sql),
+            params
         ).fetchall()
 
         report = []
@@ -121,3 +148,97 @@ class ReportService:
                 "margin_pct": f"{margin:.1f}%"
             })
         return report
+
+    @staticmethod
+    def get_customer_balances_report(session: Session) -> List[Dict[str, Any]]:
+        """Customer balances, credit limits, and 19L container obligations."""
+        from app.services.customer_service import CustomerService
+        from app.database.models.customer import Customer
+        customers = session.query(Customer).filter_by(is_active=True).order_by(Customer.name.asc()).all()
+        results = []
+        for c in customers:
+            summary = CustomerService.get_customer_financial_summary(session, c.id)
+            results.append({
+                "code": c.code,
+                "name": c.name,
+                "phone": c.phone or "-",
+                "area": c.area or "-",
+                "credit_limit": float(c.credit_limit or 0),
+                "balance": float(c.balance or 0),
+                "balance_display": summary["status_text"],
+                "bottles_held": summary["outstanding_bottles_19l"]
+            })
+        return results
+
+    @staticmethod
+    def get_supplier_balances_report(session: Session) -> List[Dict[str, Any]]:
+        """Supplier balances and payables from v_supplier_balances."""
+        rows = session.execute(
+            text("SELECT supplier_name, total_bought, total_paid, you_owe FROM v_supplier_balances ORDER BY supplier_name;")
+        ).fetchall()
+        results = []
+        for r in rows:
+            results.append({
+                "name": str(r[0]),
+                "total_bought": float(r[1] or 0),
+                "total_paid": float(r[2] or 0),
+                "you_owe": float(r[3] or 0),
+                "you_owe_display": format_currency(int(round(float(r[3] or 0) * 100)))
+            })
+        return results
+
+    @staticmethod
+    def get_stock_summary_report(session: Session) -> List[Dict[str, Any]]:
+        """Current stock summary by product type from v_stock_by_type."""
+        rows = session.execute(
+            text("SELECT item, unit_name, total_quantity, batches_in_stock, low_stock FROM v_stock_by_type ORDER BY item;")
+        ).fetchall()
+        results = []
+        for r in rows:
+            results.append({
+                "item": str(r[0]),
+                "unit": str(r[1] or "Bottle"),
+                "total_quantity": int(r[2] or 0),
+                "batches_in_stock": int(r[3] or 0),
+                "is_low_stock": bool(r[4])
+            })
+        return results
+
+    @staticmethod
+    def get_price_history_report(session: Session) -> List[Dict[str, Any]]:
+        """Historical price changes from v_price_history."""
+        rows = session.execute(
+            text("SELECT changed_at, item, price_kind, old_price, new_price, batch_number, changed_by_person, note FROM v_price_history LIMIT 200;")
+        ).fetchall()
+        results = []
+        for r in rows:
+            results.append({
+                "date": str(r[0])[:19] if r[0] else "-",
+                "item": str(r[1] or "-"),
+                "kind": str(r[2] or "-"),
+                "old_price": float(r[3] or 0) if r[3] is not None else None,
+                "new_price": float(r[4] or 0) if r[4] is not None else 0.0,
+                "batch": str(r[5] or "-"),
+                "person": str(r[6] or "-"),
+                "note": str(r[7] or "-")
+            })
+        return results
+
+    @staticmethod
+    def get_monthly_sales_summary(session: Session) -> List[Dict[str, Any]]:
+        """Monthly revenue and cash collections summary from v_monthly_summary."""
+        rows = session.execute(
+            text("SELECT month, bills_count, gross_sales, cogs, gross_profit, expenses, cash_collected FROM v_monthly_summary ORDER BY month DESC LIMIT 12;")
+        ).fetchall()
+        results = []
+        for r in rows:
+            results.append({
+                "month": str(r[0]),
+                "bills_count": int(r[1] or 0),
+                "gross_sales": float(r[2] or 0),
+                "cogs": float(r[3] or 0),
+                "gross_profit": float(r[4] or 0),
+                "expenses": float(r[5] or 0),
+                "cash_collected": float(r[6] or 0)
+            })
+        return results

@@ -85,9 +85,31 @@ class ReportsPage(QWidget):
         c_layout.addWidget(self.table_cash)
         self.tabs.addTab(self.tab_cash, "Cashbook")
 
+        # Tab 4: Customer Balances & Obligations
+        self.tab_cust = QWidget()
+        cust_layout = QVBoxLayout(self.tab_cust)
+        self.table_cust = QTableWidget()
+        self.table_cust.setColumnCount(7)
+        self.table_cust.setHorizontalHeaderLabels([
+            "Code", "Customer Name", "Phone", "Area", "Credit Limit", "Current Balance", "19L Bottles"
+        ])
+        cust_header = self.table_cust.horizontalHeader()
+        cust_header.setSectionResizeMode(QHeaderView.Interactive)
+        cust_header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        cust_header.setSectionResizeMode(1, QHeaderView.Stretch)
+        cust_header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        cust_header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        cust_header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        cust_header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        cust_header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        cust_layout.addWidget(self.table_cust)
+        self.tabs.addTab(self.tab_cust, "Customer Balances")
+
+        self.tabs.currentChanged.connect(self.on_tab_changed)
         main_layout.addWidget(self.tabs)
 
         self.load_all_reports()
+        self.on_tab_changed(0)
 
     def load_all_reports(self):
         with get_db_session() as session:
@@ -153,13 +175,61 @@ class ReportsPage(QWidget):
                 self.table_cash.setItem(row, 0, item_lbl)
                 self.table_cash.setItem(row, 1, item_val)
 
+            # 4. Customer Balances
+            cust_bal = ReportService.get_customer_balances_report(session)
+            self.table_cust.setRowCount(len(cust_bal))
+            for row, c in enumerate(cust_bal):
+                self.table_cust.setItem(row, 0, QTableWidgetItem(c["code"]))
+                self.table_cust.setItem(row, 1, QTableWidgetItem(c["name"]))
+                self.table_cust.setItem(row, 2, QTableWidgetItem(c["phone"]))
+                self.table_cust.setItem(row, 3, QTableWidgetItem(c["area"]))
+                self.table_cust.setItem(row, 4, QTableWidgetItem(f"Rs. {c['credit_limit']:,.2f}"))
+
+                bal_item = QTableWidgetItem(c["balance_display"])
+                if c["balance"] > 0:
+                    bal_item.setForeground(Qt.red)
+                elif c["balance"] < 0:
+                    bal_item.setForeground(Qt.darkGreen)
+                self.table_cust.setItem(row, 5, bal_item)
+                self.table_cust.setItem(row, 6, QTableWidgetItem(f"{c['bottles_held']} bottles"))
+
+    def on_tab_changed(self, index: int):
+        tab_names = [
+            "Product Sales & Profit",
+            "P&L Statement",
+            "Cashbook",
+            "Customer Balances"
+        ]
+        name = tab_names[index] if 0 <= index < len(tab_names) else "Report"
+        self.btn_export.setText(f"📊 Export {name} to Excel")
+
     def action_export_excel(self):
+        curr_idx = self.tabs.currentIndex()
         try:
             with get_db_session() as session:
-                target = ExportService.export_products_to_excel(session)
-            QMessageBox.information(self, "Export Successful", f"Products exported to Excel:\n{target}")
+                if curr_idx == 0:
+                    target = ExportService.export_product_sales_to_excel(session)
+                    report_name = "Product Sales & Profit"
+                elif curr_idx == 1:
+                    target = ExportService.export_pl_to_excel(session)
+                    report_name = "Profit & Loss Statement"
+                elif curr_idx == 2:
+                    target = ExportService.export_cashbook_to_excel(session)
+                    report_name = "Cashbook Reconciliation"
+                elif curr_idx == 3:
+                    target = ExportService.export_customer_balances_to_excel(session)
+                    report_name = "Customer Balances"
+                else:
+                    target = ExportService.export_products_to_excel(session)
+                    report_name = "Products"
+
+            QMessageBox.information(
+                self,
+                "Export Successful",
+                f"{report_name} report successfully exported to Excel:\n\n{target}"
+            )
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to export: {str(e)}")
+            QMessageBox.critical(self, "Export Failed", f"Failed to export report: {str(e)}")
 
     def action_download_templates(self):
         try:
@@ -173,5 +243,5 @@ class ReportsPage(QWidget):
         """Update texts when language toggles."""
         self.lbl_title.setText(t("reports_title", "Business Reports & Financial Analytics"))
         self.lbl_sub.setText(t("reports_subtitle", "Reconciled financial statements, product performance, and Excel data export"))
-        self.btn_export.setText(t("btn_export_excel", "Export Products to Excel"))
+        self.on_tab_changed(self.tabs.currentIndex())
         self.btn_refresh.setText(t("btn_refresh", "Refresh"))

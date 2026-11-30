@@ -174,13 +174,17 @@ class Customer(Base):
     def credit_period_days(self, val: int):
         pass
 
-    @property
+    @hybrid_property
     def business_name(self) -> Optional[str]:
         return self.customer_name
 
     @business_name.setter
     def business_name(self, val: Optional[str]):
         pass
+
+    @business_name.expression
+    def business_name(cls):
+        return cls.name
 
     @property
     def alt_phone(self) -> Optional[str]:

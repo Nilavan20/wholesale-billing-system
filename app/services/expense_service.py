@@ -53,7 +53,19 @@ class ExpenseService:
                 ).scalar()
 
         amount = Decimal(amount_cents) / Decimal(100)
-        exp_notes = notes or description.strip()
+
+        # Build consolidated notes string preserving description, payee, reference, and method
+        notes_parts = [description.strip()]
+        if payee and payee.strip():
+            notes_parts.append(f"Payee: {payee.strip()}")
+        if reference_no and reference_no.strip():
+            notes_parts.append(f"Ref: {reference_no.strip()}")
+        if payment_method and payment_method.strip():
+            notes_parts.append(f"Method: {payment_method.strip().upper()}")
+        if notes and notes.strip() and notes.strip() != description.strip():
+            notes_parts.append(notes.strip())
+
+        exp_notes = " | ".join(notes_parts)
 
         expense_id = session.execute(
             text("SELECT record_expense(:uid, :cid, :amt, CURRENT_DATE, :notes);"),
