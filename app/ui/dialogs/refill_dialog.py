@@ -119,8 +119,24 @@ class RefillDialog(QDialog):
     def refresh_available_empty(self):
         with get_db_session() as session:
             avail = BottleService.get_state_quantity(session, BottleState.EMPTY_AVAILABLE)
-            self.lbl_empty_avail.setText(f"{avail} bottles available")
-            self.spin_selected.setMaximum(max(avail, 1))
+            if avail <= 0:
+                self.lbl_empty_avail.setText("0 bottles available (No empty bottles to refill)")
+                self.lbl_empty_avail.setStyleSheet("font-weight: bold; color: #DC2626;")
+                self.spin_selected.setRange(1, 5000)
+                self.spin_selected.setValue(30)
+                self.spin_refilled.setRange(0, 5000)
+                self.spin_refilled.setValue(30)
+                self.btn_save.setEnabled(False)
+                self.btn_save.setToolTip("No empty bottles available in warehouse. Collect returns from customers first.")
+            else:
+                self.lbl_empty_avail.setText(f"{avail} bottles available")
+                self.lbl_empty_avail.setStyleSheet("font-weight: bold; color: #0284C7;")
+                self.spin_selected.setRange(1, avail)
+                self.spin_selected.setValue(min(30, avail))
+                self.spin_refilled.setRange(0, avail)
+                self.spin_refilled.setValue(min(30, avail))
+                self.btn_save.setEnabled(True)
+                self.btn_save.setToolTip("")
 
     def on_counts_changed(self):
         refilled = self.spin_refilled.value()

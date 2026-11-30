@@ -41,7 +41,7 @@ class Expense(Base):
     expense_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     expense_date = Column(Date, default=now_colombo, nullable=False, index=True)
     expense_category_id = Column(UUID(as_uuid=True), ForeignKey("expense_categories.expense_category_id"), nullable=False)
-    amount = Column(Numeric(12, 2), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
     notes = Column(Text, nullable=True)
     created_by = Column(UUID(as_uuid=True), ForeignKey("app_users.user_id"), nullable=False)
     created_at = Column(DateTime(timezone=True), default=now_colombo, nullable=False)
@@ -60,13 +60,44 @@ class Expense(Base):
             self.expense_category_id = kwargs.pop("category_id")
         if "amount_cents" in kwargs:
             self.amount = Decimal(kwargs.pop("amount_cents")) / Decimal(100)
-        if "description" in kwargs:
-            self.notes = kwargs.pop("description")
+        elif "amount" in kwargs:
+            self.amount = Decimal(kwargs.pop("amount"))
+
+        desc = kwargs.pop("description", None)
+        payee = kwargs.pop("payee", None)
+        ref = kwargs.pop("reference_no", None)
+        method = kwargs.pop("payment_method", None)
+        notes_val = kwargs.pop("notes", None)
+
+        parts = []
+        if desc and desc.strip():
+            parts.append(desc.strip())
+        elif notes_val and notes_val.strip():
+            parts.append(notes_val.strip())
+        if payee and payee.strip():
+            parts.append(f"Payee: {payee.strip()}")
+        if ref and ref.strip():
+            parts.append(f"Ref: {ref.strip()}")
+        if method and method.strip():
+            parts.append(f"Method: {method.strip().upper()}")
+
+        if parts:
+            self.notes = " | ".join(parts)
+        elif notes_val:
+            self.notes = notes_val
+
+        if "date" in kwargs:
+            d_val = kwargs.pop("date")
+            if hasattr(d_val, "date") and callable(d_val.date):
+                self.expense_date = d_val.date()
+            else:
+                self.expense_date = d_val
+
         if "created_by" not in kwargs:
             uid = execute_scalar("SELECT user_id FROM app_users WHERE user_role IN ('owner', 'manager') LIMIT 1;")
             if uid:
                 self.created_by = uid
-        kwargs.pop("payment_method", None)
+
         for k, v in kwargs.items():
             setattr(self, k, v)
 
@@ -79,12 +110,124 @@ class Expense(Base):
         self.amount = Decimal(cents) / Decimal(100)
 
     @hybrid_property
-    def payment_method(self) -> str:
-        return "CASH"
+    def description(self) -> str:
+        if not self.notes:
+            return ""
+        parts = self.notes.split(" | ")
+        for tag in ("Payee:", "Ref:", "Method:"):
+            if parts[0].strip().startswith(tag):
+                return self.notes
+        return parts[0].strip()
+
+    @description.setter
+    def description(self, value: Optional[str]):
+        if not value:
+            self.notes = ""
+            return
+        clean_val = value.strip()
+        if not self.notes:
+            self.notes = clean_val
+            return
+        parts = self.notes.split(" | ")
+        extras = [p for p in parts[1:] if any(p.strip().startswith(tag) for tag in ("Payee:", "Ref:", "Method:"))]
+        if extras:
+            self.notes = f"{clean_val} | " + " | ".join(extras)
+        else:
+            self.notes = clean_val
+
+    @description.expression
+    def description(cls):
+        return cls.notes
+
+    @hybrid_property
+    def payee(self) -> Optional[str]:
+        if not self.notes:
+            return None
+        import re
+        m = re.search(r'(?:Payee:\s*|Payee\s*-\s*)([^|;,\)]+)', self.notes, re.IGNORECASE)
+        if m:
+            return m.group(1).strip()
+        return None
+
+    @payee.setter
+    def payee(self, value: Optional[str]):
+        if not value or not value.strip():
+            return
+        clean_val = value.strip()
+        if not self.notes:
+            self.notes = f"Payee: {clean_val}"
+            return
+        import re
+        if re.search(r'Payee:\s*[^|;,\)]+', self.notes, re.IGNORECASE):
+            self.notes = re.sub(r'Payee:\s*[^|;,\)]+', f"Payee: {clean_val}", self.notes, flags=re.IGNORECASE)
+        else:
+            self.notes = f"{self.notes} | Payee: {clean_val}"
+
+    @payee.expression
+    def payee(cls):
+        return literal(None)
+
+    @hybrid_property
+    def reference_no(self) -> Optional[str]:
+        if not self.notes:
+            return None
+        import re
+        m = re.search(r'(?:Ref:\s*|Reference:\s*)([^|;,\)]+)', self.notes, re.IGNORECASE)
+        if m:
+            return m.group(1).strip()
+        return None
+
+    @reference_no.setter
+    def reference_no(self, value: Optional[str]):
+        if not value or not value.strip():
+            return
+        clean_val = value.strip()
+        if not self.notes:
+            self.notes = f"Ref: {clean_val}"
+            return
+        import re
+        if re.search(r'(?:Ref:\s*|Reference:\s*)[^|;,\)]+', self.notes, re.IGNORECASE):
+            self.notes = re.sub(r'(?:Ref:\s*|Reference:\s*)[^|;,\)]+', f"Ref: {clean_val}", self.notes, flags=re.IGNORECASE)
+        else:
+            self.notes = f"{self.notes} | Ref: {clean_val}"
+
+    @reference_no.expression
+    def reference_no(cls):
+        return literal(None)
+
+    @hybrid_property
+    def payment_method(self) -> Optional[str]:
+        if self.notes:
+            import re
+            m = re.search(r'(?:Method:\s*)([A-Z_]+)', self.notes, re.IGNORECASE)
+            if m:
+                return m.group(1).strip().upper()
+        return None
+
+    @payment_method.setter
+    def payment_method(self, value: Optional[str]):
+        if not value or not value.strip():
+            return
+        clean_val = value.strip().upper()
+        if not self.notes:
+            self.notes = f"Method: {clean_val}"
+            return
+        import re
+        if re.search(r'Method:\s*[A-Z_]+', self.notes, re.IGNORECASE):
+            self.notes = re.sub(r'Method:\s*[A-Z_]+', f"Method: {clean_val}", self.notes, flags=re.IGNORECASE)
+        else:
+            self.notes = f"{self.notes} | Method: {clean_val}"
 
     @payment_method.expression
     def payment_method(cls):
-        return literal("CASH")
+        from sqlalchemy import case
+        return case(
+            (cls.notes.ilike("%Method: CASH%"), "CASH"),
+            (cls.notes.ilike("%Method: CARD%"), "CARD"),
+            (cls.notes.ilike("%Method: BANK_TRANSFER%"), "BANK_TRANSFER"),
+            (cls.notes.ilike("%Method: CHEQUE%"), "CHEQUE"),
+            else_=literal(None)
+        )
 
     @hybrid_property
     def is_paid(self) -> bool:
@@ -93,6 +236,20 @@ class Expense(Base):
     @is_paid.expression
     def is_paid(cls):
         return literal(True)
+
+    @property
+    def display_date(self) -> str:
+        if self.created_at:
+            try:
+                return self.created_at.strftime("%Y-%m-%d %I:%M %p")
+            except Exception:
+                pass
+        if self.expense_date:
+            try:
+                return self.expense_date.strftime("%Y-%m-%d")
+            except Exception:
+                pass
+        return "-"
 
 
 class DailyCashClosing(AuxBase):

@@ -2,10 +2,10 @@
 
 from datetime import date, datetime
 from typing import Optional, Dict, Any
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from app.database.models.sales import SalesInvoice, SalesInvoiceItem
-from app.database.models.payment import CustomerPayment, SupplierPayment
+from app.database.models.payment import CustomerPayment, SupplierPayment, PaymentMethod
 from app.database.models.bottle import BottleDepositTransaction
 from app.database.models.operations import PurchaseInvoice, Expense, ExpenseCategory
 from app.config.constants import InvoiceStatus
@@ -110,25 +110,33 @@ class AccountingService:
         - Operating expenses paid in cash
         - Bottle deposits refunded
         """
-        # Customer cash payments
-        cust_pay_query = session.query(CustomerPayment).filter(CustomerPayment.payment_method == "CASH")
+        # Customer cash payments (explicit Cash method or direct settlement)
+        cust_pay_query = (
+            session.query(CustomerPayment)
+            .outerjoin(PaymentMethod, CustomerPayment.method_id == PaymentMethod.method_id)
+            .filter(
+                or_(
+                    PaymentMethod.method_name.ilike("%cash%"),
+                    CustomerPayment.method_id.is_(None)
+                )
+            )
+        )
         if start_date:
-            cust_pay_query = cust_pay_query.filter(func.date(CustomerPayment.payment_date) >= start_date)
+            cust_pay_query = cust_pay_query.filter(CustomerPayment.payment_date >= start_date)
         if end_date:
-            cust_pay_query = cust_pay_query.filter(func.date(CustomerPayment.payment_date) <= end_date)
+            cust_pay_query = cust_pay_query.filter(CustomerPayment.payment_date <= end_date)
         cash_from_cust_payments = sum(p.amount_cents for p in cust_pay_query.all())
 
-        # Cash from walk-in cash sales (invoices without customer_id)
+        # Cash from walk-in cash sales (invoices without customer_id or with immediate cash settlement)
         walkin_query = (
             session.query(SalesInvoice)
             .filter(SalesInvoice.customer_id.is_(None))
-            .filter(SalesInvoice.payment_method == "CASH")
-            .filter(SalesInvoice.status == InvoiceStatus.POSTED.value)
+            .filter(SalesInvoice.status.in_(["POSTED", "completed"]))
         )
         if start_date:
-            walkin_query = walkin_query.filter(func.date(SalesInvoice.invoice_date) >= start_date)
+            walkin_query = walkin_query.filter(SalesInvoice.sale_date >= start_date)
         if end_date:
-            walkin_query = walkin_query.filter(func.date(SalesInvoice.invoice_date) <= end_date)
+            walkin_query = walkin_query.filter(SalesInvoice.sale_date <= end_date)
         cash_from_walkin = sum(i.amount_paid_cents for i in walkin_query.all())
 
         # Deposits collected
@@ -141,20 +149,29 @@ class AccountingService:
 
         total_inflows = cash_from_cust_payments + cash_from_walkin + cash_from_deposits
 
-        # Outflows: Supplier payments
-        sup_pay_query = session.query(SupplierPayment).filter(SupplierPayment.payment_method == "CASH")
+        # Outflows: Supplier payments (Cash method or default cash)
+        sup_pay_query = (
+            session.query(SupplierPayment)
+            .outerjoin(PaymentMethod, SupplierPayment.method_id == PaymentMethod.method_id)
+            .filter(
+                or_(
+                    PaymentMethod.method_name.ilike("%cash%"),
+                    SupplierPayment.method_id.is_(None)
+                )
+            )
+        )
         if start_date:
-            sup_pay_query = sup_pay_query.filter(func.date(SupplierPayment.payment_date) >= start_date)
+            sup_pay_query = sup_pay_query.filter(SupplierPayment.payment_date >= start_date)
         if end_date:
-            sup_pay_query = sup_pay_query.filter(func.date(SupplierPayment.payment_date) <= end_date)
+            sup_pay_query = sup_pay_query.filter(SupplierPayment.payment_date <= end_date)
         cash_to_suppliers = sum(sp.amount_cents for sp in sup_pay_query.all())
 
-        # Outflows: Expenses
-        exp_query = session.query(Expense).filter(Expense.payment_method == "CASH", Expense.is_paid == True)
+        # Outflows: Expenses explicitly tagged Method: CASH (unknown historical records without Method are excluded)
+        exp_query = session.query(Expense).filter(Expense.payment_method == "CASH")
         if start_date:
-            exp_query = exp_query.filter(func.date(Expense.date) >= start_date)
+            exp_query = exp_query.filter(Expense.expense_date >= start_date)
         if end_date:
-            exp_query = exp_query.filter(func.date(Expense.date) <= end_date)
+            exp_query = exp_query.filter(Expense.expense_date <= end_date)
         cash_for_expenses = sum(e.amount_cents for e in exp_query.all())
 
         # Outflows: Deposit refunds

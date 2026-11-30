@@ -106,22 +106,41 @@ class BillDetailsDialog(QDialog):
 
         # Header
         top_frame = QFrame()
-        top_frame.setStyleSheet("background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px;")
-        t_layout = QHBoxLayout(top_frame)
+        top_frame.setStyleSheet("background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px;")
+        t_layout = QVBoxLayout(top_frame)
+        t_layout.setSpacing(8)
 
+        row1 = QHBoxLayout()
         v_info = QVBoxLayout()
         self.lbl_bill = QLabel(f"Bill #{sale_number}")
         self.lbl_bill.setStyleSheet("font-size: 18px; font-weight: bold; color: #0284C7;")
         self.lbl_customer = QLabel("Customer: -")
-        self.lbl_customer.setStyleSheet("font-size: 13px; color: #334155;")
+        self.lbl_customer.setStyleSheet("font-size: 13px; color: #334155; font-weight: 500;")
         v_info.addWidget(self.lbl_bill)
         v_info.addWidget(self.lbl_customer)
-        t_layout.addLayout(v_info)
-        t_layout.addStretch()
+        row1.addLayout(v_info)
+        row1.addStretch()
 
-        self.lbl_total = QLabel("Total: Rs. 0.00")
-        self.lbl_total.setStyleSheet("font-size: 18px; font-weight: bold; color: #0F172A;")
-        t_layout.addWidget(self.lbl_total)
+        self.lbl_orig_total = QLabel("Original Total: Rs. 0.00")
+        self.lbl_orig_total.setStyleSheet("font-size: 14px; font-weight: 600; color: #475569;")
+        row1.addWidget(self.lbl_orig_total)
+        t_layout.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        row2.setSpacing(16)
+        self.lbl_ret_summary = QLabel("Returns: None (0 items)")
+        self.lbl_ret_summary.setStyleSheet("font-size: 13px; color: #64748B;")
+        self.lbl_net_bill = QLabel("Net Payable Bill: Rs. 0.00")
+        self.lbl_net_bill.setStyleSheet("font-size: 15px; font-weight: bold; color: #0284C7;")
+        self.lbl_cust_bal = QLabel("Customer Balance: Rs. 0.00")
+        self.lbl_cust_bal.setStyleSheet("font-size: 13px; font-weight: 600; color: #DC2626;")
+
+        row2.addWidget(self.lbl_ret_summary)
+        row2.addStretch()
+        row2.addWidget(self.lbl_net_bill)
+        row2.addWidget(self.lbl_cust_bal)
+        t_layout.addLayout(row2)
+
         layout.addWidget(top_frame)
 
         # Items Table
@@ -158,7 +177,7 @@ class BillDetailsDialog(QDialog):
             # Query sale info
             sale_row = session.execute(
                 text("""
-                    SELECT s.sale_number, s.sale_date, c.customer_name, s.total, s.status
+                    SELECT s.sale_number, s.sale_date, c.customer_name, s.total, s.status, s.customer_id, c.balance
                     FROM sales s
                     JOIN customers c ON c.customer_id = s.customer_id
                     WHERE s.sale_id = :sid
@@ -168,9 +187,40 @@ class BillDetailsDialog(QDialog):
 
             if sale_row:
                 self.sale_number = sale_row[0]
+                orig_total = Decimal(str(sale_row[3]))
+                status_str = str(sale_row[4]).upper()
+                cust_bal = Decimal(str(sale_row[6]))
+
+                # Query returns summary for this sale
+                ret_row = session.execute(
+                    text("""
+                        SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(credit_amount), 0)
+                        FROM sale_returns
+                        WHERE sale_id = :sid
+                    """),
+                    {"sid": self.sale_id}
+                ).fetchone()
+
+                ret_qty = int(ret_row[0]) if ret_row else 0
+                ret_credit = Decimal(str(ret_row[1])) if ret_row else Decimal("0.00")
+                net_bill = orig_total - ret_credit
+
                 self.lbl_bill.setText(f"Bill #{sale_row[0]} ({sale_row[1]})")
-                self.lbl_customer.setText(f"Customer: {sale_row[2]} | Status: {str(sale_row[4]).upper()}")
-                self.lbl_total.setText(f"Total: Rs. {Decimal(str(sale_row[3])):,.2f}")
+                self.lbl_customer.setText(f"Customer: {sale_row[2]} | Status: {status_str}")
+                self.lbl_orig_total.setText(f"Original Total: Rs. {orig_total:,.2f}")
+
+                if ret_qty > 0:
+                    self.lbl_ret_summary.setText(f"↩ Returned: {ret_qty} items (Credited: Rs. {ret_credit:,.2f})")
+                    self.lbl_ret_summary.setStyleSheet("font-size: 13px; font-weight: bold; color: #D97706;")
+                else:
+                    self.lbl_ret_summary.setText("Returns: None (0 items returned)")
+                    self.lbl_ret_summary.setStyleSheet("font-size: 13px; color: #64748B;")
+
+                self.lbl_net_bill.setText(f"Net Payable Bill: Rs. {net_bill:,.2f}")
+                bal_color = "#DC2626" if cust_bal > 0 else ("#16A34A" if cust_bal < 0 else "#475569")
+                bal_prefix = "Customer Owes: " if cust_bal > 0 else ("Advance Balance: " if cust_bal < 0 else "Account Settled: ")
+                self.lbl_cust_bal.setText(f"{bal_prefix}Rs. {abs(cust_bal):,.2f}")
+                self.lbl_cust_bal.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {bal_color};")
 
                 if sale_row[4] == 'cancelled':
                     self.btn_cancel_sale.setEnabled(False)

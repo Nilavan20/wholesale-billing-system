@@ -186,7 +186,7 @@ def get_engine(db_url: Optional[Union[str, Path]] = None) -> Engine:
             _engine = create_engine(url, connect_args={"check_same_thread": False})
             logger.info(f"Connected to SQLite database at {url}")
 
-        _SessionFactory = sessionmaker(class_=AppSession, bind=_engine, autocommit=False, autoflush=False)
+        _SessionFactory = sessionmaker(class_=AppSession, bind=_engine, autocommit=False, autoflush=False, expire_on_commit=False)
 
     return _engine
 
@@ -196,7 +196,7 @@ def get_session_factory(engine: Optional[Engine] = None) -> sessionmaker:
     global _SessionFactory
     if _SessionFactory is None or (engine and _SessionFactory.kw.get("bind") != engine):
         eng = engine or get_engine()
-        _SessionFactory = sessionmaker(class_=AppSession, bind=eng, autocommit=False, autoflush=False)
+        _SessionFactory = sessionmaker(class_=AppSession, bind=eng, autocommit=False, autoflush=False, expire_on_commit=False)
     return _SessionFactory
 
 

@@ -109,8 +109,20 @@ class BottleReturnDialog(QDialog):
         with get_db_session() as session:
             s = CustomerService.get_customer_financial_summary(session, cid)
             held = s["outstanding_bottles_19l"]
-            self.lbl_held.setText(f"{held} bottles held")
-            self.spin_qty.setMaximum(max(held, 1000))
+            if held > 0:
+                self.lbl_held.setText(f"{held} bottles held")
+                self.lbl_held.setStyleSheet("font-weight: bold; color: #0284C7;")
+                self.spin_qty.setRange(1, held)
+                self.spin_qty.setValue(1)
+                self.btn_save.setEnabled(True)
+                self.btn_save.setToolTip("")
+            else:
+                self.lbl_held.setText("0 bottles held (Cannot return)")
+                self.lbl_held.setStyleSheet("font-weight: bold; color: #DC2626;")
+                self.spin_qty.setRange(1, 1000)
+                self.spin_qty.setValue(1)
+                self.btn_save.setEnabled(False)
+                self.btn_save.setToolTip("This customer currently holds zero returnable bottles.")
 
     def save_return(self):
         cid = self.cmb_customer.currentData()

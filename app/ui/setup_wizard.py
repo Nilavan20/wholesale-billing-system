@@ -76,10 +76,12 @@ class SetupWizardDialog(QDialog):
         self.cmb_lang.addItem("English", "en")
         self.cmb_lang.addItem("தமிழ் (Tamil)", "ta")
 
-        self.txt_owner_name = QLineEdit("Business Owner")
-        self.txt_pin = QLineEdit("1234")
+        self.txt_owner_name = QLineEdit()
+        self.txt_owner_name.setPlaceholderText("Business Owner Name")
+        self.txt_pin = QLineEdit()
+        self.txt_pin.setPlaceholderText("••••")
         self.txt_pin.setEchoMode(QLineEdit.Password)
-        self.txt_pin.setMaxLength(6)
+        self.txt_pin.setMaxLength(8)
 
         form.addRow(_lbl("Business Name*:"), self.txt_business_name)
         form.addRow(_lbl("Business Address:"), self.txt_address)

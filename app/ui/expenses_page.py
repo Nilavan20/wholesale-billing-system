@@ -10,6 +10,7 @@ from app.database.models.operations import Expense, ExpenseCategory
 from app.services.expense_service import ExpenseService
 from app.ui.dialogs.expense_dialog import ExpenseDialog
 from app.utilities.currency import format_currency
+from app.utilities.logger import logger
 from app.localization.translator import t
 
 
@@ -50,8 +51,15 @@ class ExpensesPage(QWidget):
         self.table_expenses.setHorizontalHeaderLabels([
             "Date", "Category", "Description", "Amount", "Method", "Payee", "Actions"
         ])
-        self.table_expenses.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table_expenses.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        exp_header = self.table_expenses.horizontalHeader()
+        exp_header.setSectionResizeMode(QHeaderView.Interactive)
+        exp_header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        exp_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        exp_header.setSectionResizeMode(2, QHeaderView.Stretch)
+        exp_header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        exp_header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        exp_header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        exp_header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
         self.table_expenses.verticalHeader().setDefaultSectionSize(40)
         main_layout.addWidget(self.table_expenses)
 
@@ -68,33 +76,60 @@ class ExpensesPage(QWidget):
         ])
 
     def load_expenses(self):
-        with get_db_session() as session:
-            expenses = (
-                session.query(Expense)
-                .join(ExpenseCategory, ExpenseCategory.id == Expense.category_id)
-                .order_by(Expense.date.desc(), Expense.id.desc())
-                .all()
+        try:
+            with get_db_session() as session:
+                expenses = (
+                    session.query(Expense)
+                    .join(ExpenseCategory, ExpenseCategory.id == Expense.category_id)
+                    .order_by(Expense.date.desc(), Expense.id.desc())
+                    .all()
+                )
+                self.table_expenses.setRowCount(len(expenses))
+                for row, e in enumerate(expenses):
+                    # Robust field extraction supporting PostgreSQL schema and hybrid properties
+                    date_text = e.display_date if hasattr(e, "display_date") else (
+                        e.date.strftime("%Y-%m-%d") if hasattr(e, "date") and hasattr(e.date, "strftime") else str(getattr(e, "date", "-"))
+                    )
+                    cat_name = e.category.name if (e.category and hasattr(e.category, "name")) else "-"
+                    desc_text = e.description if hasattr(e, "description") and e.description else (getattr(e, "notes", None) or "-")
+
+                    if hasattr(e, "amount_cents"):
+                        amt_cents = e.amount_cents
+                    else:
+                        amt_cents = int(round(float(getattr(e, "amount", 0) or 0) * 100))
+                    amt_text = format_currency(amt_cents)
+
+                    method_text = e.payment_method if (hasattr(e, "payment_method") and e.payment_method) else "-"
+                    payee_text = e.payee or "-" if hasattr(e, "payee") else "-"
+
+                    self.table_expenses.setItem(row, 0, QTableWidgetItem(date_text))
+                    self.table_expenses.setItem(row, 1, QTableWidgetItem(cat_name))
+                    self.table_expenses.setItem(row, 2, QTableWidgetItem(desc_text))
+                    self.table_expenses.setItem(row, 3, QTableWidgetItem(amt_text))
+                    self.table_expenses.setItem(row, 4, QTableWidgetItem(method_text))
+                    self.table_expenses.setItem(row, 5, QTableWidgetItem(payee_text))
+
+                    # Actions button: Delete
+                    btn_del = QPushButton("🗑 Delete")
+                    btn_del.setProperty("class", "ActionBtnRemove")
+                    btn_del.setToolTip("Delete this expense record")
+                    btn_del.clicked.connect(
+                        lambda _, eid=e.id, desc=desc_text, amt=amt_cents: self.action_delete_expense(eid, desc, amt)
+                    )
+
+                    btn_frame = QWidget()
+                    b_layout = QHBoxLayout(btn_frame)
+                    b_layout.setContentsMargins(4, 2, 4, 2)
+                    b_layout.addWidget(btn_del)
+                    self.table_expenses.setCellWidget(row, 6, btn_frame)
+        except Exception as exc:
+            logger.error(f"Failed to load expenses: {exc}", exc_info=True)
+            self.table_expenses.setRowCount(0)
+            QMessageBox.warning(
+                self,
+                t("error_title", "Expense Load Warning"),
+                f"Could not load expense records from the database:\n{str(exc)}"
             )
-            self.table_expenses.setRowCount(len(expenses))
-            for row, e in enumerate(expenses):
-                self.table_expenses.setItem(row, 0, QTableWidgetItem(str(e.date.strftime("%Y-%m-%d %I:%M %p"))))
-                self.table_expenses.setItem(row, 1, QTableWidgetItem(e.category.name))
-                self.table_expenses.setItem(row, 2, QTableWidgetItem(e.description or "-"))
-                self.table_expenses.setItem(row, 3, QTableWidgetItem(format_currency(e.amount_cents)))
-                self.table_expenses.setItem(row, 4, QTableWidgetItem(e.payment_method))
-                self.table_expenses.setItem(row, 5, QTableWidgetItem(e.payee or "-"))
-
-                # Actions button: Delete
-                btn_del = QPushButton("🗑 Delete")
-                btn_del.setProperty("class", "ActionBtnRemove")
-                btn_del.setToolTip("Delete this expense record")
-                btn_del.clicked.connect(lambda _, eid=e.id, desc=e.description, amt=e.amount_cents: self.action_delete_expense(eid, desc, amt))
-
-                btn_frame = QWidget()
-                b_layout = QHBoxLayout(btn_frame)
-                b_layout.setContentsMargins(4, 2, 4, 2)
-                b_layout.addWidget(btn_del)
-                self.table_expenses.setCellWidget(row, 6, btn_frame)
 
     def action_add_expense(self):
         dlg = ExpenseDialog(self)

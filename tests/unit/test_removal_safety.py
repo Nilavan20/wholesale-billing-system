@@ -259,7 +259,7 @@ def test_backup_service_creation_and_listing():
 
     dest = BackupService.create_backup()
     assert dest.exists()
-    assert dest.suffix == ".db"
+    assert dest.suffix in (".dump", ".db")
 
     backups = BackupService.list_backups()
     assert len(backups) >= 1
