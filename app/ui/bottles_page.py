@@ -148,7 +148,7 @@ class BottlesPage(QWidget):
                     over60_item.setForeground(Qt.red)
                 self.table_customers.setItem(row, 7, over60_item)
 
-                btn_ret = QPushButton("Return Bottles")
+                btn_ret = QPushButton(t("btn_return_bottles", "Return Bottles"))
                 btn_ret.setObjectName("SecondaryButton")
                 cid = d["customer_id"]
                 btn_ret.clicked.connect(lambda _, c_id=cid: self.return_for_customer(c_id))
@@ -183,8 +183,8 @@ class BottlesPage(QWidget):
             self.card_damaged.title_label.setText(t("card_damaged_bottles", "4. Damaged / Rejected"))
         if hasattr(self, 'table_customers'):
             self.table_customers.setHorizontalHeaderLabels([
-                "Customer Code",
-                "Customer Name",
+                t("col_cust_code", "Customer Code"),
+                t("col_cust_name", "Customer Name"),
                 t("phone", "Phone"),
                 t("bottles_held", "Total Held"),
                 t("bottle_aging_0_7", "0-7 Days"),
@@ -193,4 +193,5 @@ class BottlesPage(QWidget):
                 t("bottle_aging_60_plus", ">60 Days Overdue"),
                 t("actions", "Actions")
             ])
+        self.load_bottle_data()
         self.load_bottle_data()

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import type { IconName, Role, Screen } from '../types';
 import { Icon } from './Icon';
@@ -29,53 +29,86 @@ export function Shell({
   children: React.ReactNode;
 }) {
   const { t, lang, voice, setVoice } = useApp();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navigateAndCloseMobile = (next: Screen) => {
+    setScreen(next);
+    setMobileMenuOpen(false);
+  };
 
   const navItems: Array<{ id: Screen; icon: IconName; label: string; labelTa: string; ownerOnly?: boolean }> = [
-    { id: 'home', icon: 'home', label: 'Dashboard', labelTa: 'முகப்பு' },
-    { id: 'sale', icon: 'sale', label: 'New Bill / Sales', labelTa: 'விற்பனை & பில்' },
+    { id: 'home', icon: 'home', label: 'Dashboard', labelTa: 'முகப்புப் பலகை' },
+    { id: 'sale', icon: 'sale', label: 'New Bill / Sales', labelTa: 'புதிய பில் / விற்பனை' },
     { id: 'stock', icon: 'stock', label: 'Stock Management', labelTa: 'சரக்கு மேலாண்மை' },
-    { id: 'payments', icon: 'wallet', label: 'Credit & Payments', labelTa: 'கடன் & கட்டணம்' },
+    { id: 'payments', icon: 'wallet', label: 'Credit & Payments', labelTa: 'கடன் & வசூல்' },
     { id: 'customers', icon: 'users', label: 'Customers', labelTa: 'வாடிக்கையாளர்கள்' },
     { id: 'reports', icon: 'chart', label: 'Reports', labelTa: 'அறிக்கைகள்' },
-    { id: 'staff', icon: 'shield', label: 'Staff Management', labelTa: 'பணியாளர்கள்', ownerOnly: true },
-    { id: 'shop', icon: 'store', label: 'Business Profile', labelTa: 'கடை விவரங்கள்', ownerOnly: true },
-    { id: 'audit', icon: 'receipt', label: 'Activity Log', labelTa: 'தணிக்கை பதிவு', ownerOnly: true },
+    { id: 'staff', icon: 'shield', label: 'Staff Management', labelTa: 'பணியாளர் மேலாண்மை', ownerOnly: true },
+    { id: 'shop', icon: 'store', label: 'Business Profile', labelTa: 'வணிக விவரங்கள்', ownerOnly: true },
+    { id: 'audit', icon: 'receipt', label: 'Activity Log', labelTa: 'செயல்பாட்டுப் பதிவு', ownerOnly: true },
   ];
+
+  const roleLabelsTa: Record<Role, string> = {
+    owner: 'உரிமையாளர்',
+    manager: 'மேலாளர்',
+    employee: 'பணியாளர்',
+  };
 
   const visibleNav = navItems.filter((item) => !item.ownerOnly || role === 'owner');
   const currentNav = navItems.find((item) => item.id === screen);
   const currentTitle = currentNav ? (lang === 'ta' ? currentNav.labelTa : currentNav.label) : '';
 
   return (
-    <div className="wbm-layout">
+    <div
+      className={`wbm-layout ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${mobileMenuOpen ? 'mobile-menu-open' : ''}`}
+    >
+      {mobileMenuOpen && (
+        <div
+          className="wbm-sidebar-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* 1. Left Sidebar Navigation */}
       <aside className="wbm-sidebar">
         {/* Sidebar Brand Header */}
         <div className="wbm-sidebar-header">
-          <button type="button" className="wbm-brand-btn" onClick={goHome} title="Go to Dashboard">
-            <Logo shopName={shopName} light={true} />
+          <button
+            type="button"
+            className="wbm-brand-btn"
+            onClick={() => {
+              goHome();
+              setMobileMenuOpen(false);
+            }}
+            title={lang === 'ta' ? 'முகப்புப் பலகைக்குச் செல்க' : 'Go to Dashboard'}
+          >
+            <Logo shopName={shopName} light={true} compact={sidebarCollapsed} />
           </button>
         </div>
 
         {/* Sidebar Nav Items */}
         <nav className="wbm-sidebar-nav" aria-label="Main Navigation">
           <div className="wbm-nav-section-title">
-            {lang === 'ta' ? 'முதன்மை மெனு' : 'MAIN MENU'}
+            {t('mainMenu')}
           </div>
           {visibleNav.map((item) => {
             const isActive = screen === item.id;
+            const itemTitle = lang === 'ta' ? item.labelTa : item.label;
             return (
               <button
                 key={item.id}
                 type="button"
                 className={`wbm-nav-item ${isActive ? 'active' : ''}`}
-                onClick={() => setScreen(item.id)}
+                onClick={() => navigateAndCloseMobile(item.id)}
+                title={itemTitle}
               >
                 <span className="wbm-nav-icon">
                   <Icon name={item.icon} size={18} />
                 </span>
                 <span className="wbm-nav-label">
-                  {lang === 'ta' ? item.labelTa : item.label}
+                  {itemTitle}
                 </span>
                 {isActive && <span className="wbm-nav-indicator" />}
               </button>
@@ -91,19 +124,27 @@ export function Shell({
               type="button"
               className={`wbm-tool-btn ${voice ? 'active' : ''}`}
               onClick={() => setVoice(!voice)}
-              title={voice ? 'Mute voice audio' : 'Enable voice'}
+              title={
+                lang === 'ta'
+                  ? voice
+                    ? 'குரல் அறிவிப்பை நிறுத்து'
+                    : 'குரல் அறிவிப்பை இயக்கு'
+                  : voice
+                    ? 'Mute voice audio'
+                    : 'Enable voice'
+              }
             >
               <Icon name="speaker" size={14} />
-              <span>{voice ? 'Voice ON' : 'Voice OFF'}</span>
+              <span>{voice ? t('voiceOnLabel') : t('voiceOffLabel')}</span>
             </button>
           </div>
 
           <div className="wbm-db-status">
             <span className="wbm-status-dot" />
-            <span>{lang === 'ta' ? 'கடை தரவுத்தளம் தயார்' : 'Local Shop DB Online'}</span>
+            <span>{t('localDbOnline')}</span>
           </div>
           <div className="wbm-app-version">
-            Water Business Manager v1.0.0
+            {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர் v1.0.0' : 'Water Business Manager v1.0.0'}
           </div>
         </div>
       </aside>
@@ -113,13 +154,28 @@ export function Shell({
         {/* Top Header Bar */}
         <header className="wbm-topbar">
           <div className="wbm-topbar-left">
+            <button
+              type="button"
+              className="wbm-menu-toggle"
+              aria-label={t('toggleSidebar')}
+              title={t('toggleSidebar')}
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth <= 960) {
+                  setMobileMenuOpen((prev) => !prev);
+                } else {
+                  setSidebarCollapsed((prev) => !prev);
+                }
+              }}
+            >
+              ☰
+            </button>
             <div className="wbm-breadcrumb">
               <span className="wbm-page-indicator">💧</span>
               <h1 className="wbm-topbar-title">{currentTitle}</h1>
             </div>
             {trialMode && (
               <span className="wbm-badge-trial">
-                {lang === 'ta' ? 'மாதிரி முறை' : 'Trial Mode'}
+                {t('trialMode')}
               </span>
             )}
           </div>
@@ -128,7 +184,7 @@ export function Shell({
             {/* User Session Info Badge */}
             <div className="wbm-user-card">
               <span className={`wbm-role-pill role-${role}`}>
-                {role.toUpperCase()}
+                {lang === 'ta' ? roleLabelsTa[role] : role.toUpperCase()}
               </span>
               <span className="wbm-user-name">{name}</span>
             </div>
@@ -141,7 +197,7 @@ export function Shell({
               title={t('lockScreen')}
             >
               <Icon name="lock" size={14} />
-              <span>{lang === 'ta' ? 'பூட்டு' : 'Lock'}</span>
+              <span>{t('lock')}</span>
             </button>
 
             {/* Sign Out Button */}

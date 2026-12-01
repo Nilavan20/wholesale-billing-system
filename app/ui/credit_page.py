@@ -120,7 +120,7 @@ class CreditPage(QWidget):
                     over_item.setForeground(Qt.red)
                 self.table_credit.setItem(row, 4, over_item)
 
-                btn_pay = QPushButton("Receive Payment")
+                btn_pay = QPushButton(t("btn_receive_payment", "Receive Payment"))
                 btn_pay.clicked.connect(lambda _, cid=c.id: self.receive_for_customer(cid))
                 self.table_credit.setCellWidget(row, 5, btn_pay)
 
@@ -147,6 +147,11 @@ class CreditPage(QWidget):
             self.card_over60.title_label.setText(t("credit_over60", ">60 Days Overdue"))
         if hasattr(self, 'table_credit'):
             self.table_credit.setHorizontalHeaderLabels([
-                "Customer Code", "Customer Name", "Total Debt", "Current Due", "Overdue Amount", t("actions", "Action")
+                t("col_cust_code", "Customer Code"),
+                t("col_cust_name", "Customer Name"),
+                t("col_total_debt", "Total Debt"),
+                t("col_current_due", "Current Due"),
+                t("col_overdue_amt", "Overdue Amount"),
+                t("actions", "Action")
             ])
         self.load_credit_data()

@@ -47,7 +47,7 @@ export function Reports({
   const isManagerOrOwner = role === 'owner' || role === 'manager';
 
   useEffect(() => {
-    speak('Reports and invoices ledger loaded', 'அறிக்கைகள் மற்றும் இன்வாய்ஸ்கள் ஏற்றப்பட்டது');
+    speak('Reports and invoices ledger loaded', 'அறிக்கைகள் மற்றும் பில் விவரங்கள் ஏற்றப்பட்டது');
   }, []);
 
   const [summaryError, setSummaryError] = useState(false);
@@ -129,7 +129,7 @@ export function Reports({
     } catch (err: any) {
       showToast(
         lang === 'ta'
-          ? `இன்வாய்ஸ் ${invoiceNumber} விவரங்களை ஏற்ற முடியவில்லை`
+          ? `பில் ${invoiceNumber} விவரங்களை ஏற்ற முடியவில்லை`
           : `Could not load invoice ${invoiceNumber}: ${err.message || 'Error'}`,
         'error',
       );
@@ -166,7 +166,7 @@ export function Reports({
                 ? 'விற்பனை & வசூல் நிதி அறிக்கை'
                 : 'Financial Reports & Audit Ledger'
               : lang === 'ta'
-                ? 'எனது இன்வாய்ஸ் வரலாறு'
+                ? 'எனது பில் வரலாறு'
                 : 'My Invoice History'}
           </h1>
         </div>
@@ -303,7 +303,7 @@ export function Reports({
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 lang === 'ta'
-                  ? 'வாடிக்கையாளர் பெயர் அல்லது இன்வாய்ஸ் எண் தேடுக...'
+                  ? 'வாடிக்கையாளர் பெயர் அல்லது பில் எண் தேடுக...'
                   : 'Search by customer name or invoice number...'
               }
             />
@@ -412,7 +412,7 @@ export function Reports({
                             {inv.customer_name}
                           </span>
                           <small style={{ display: 'block', color: '#64748b' }}>
-                            Staff: {inv.made_by || 'Staff'}
+                            {lang === 'ta' ? 'பணியாளர்:' : 'Staff:'} {inv.made_by || (lang === 'ta' ? 'பணியாளர்' : 'Staff')}
                           </small>
                         </div>
                       </div>
@@ -425,14 +425,16 @@ export function Reports({
                           <div style={{ fontSize: 12 }}>
                             {inv.status === 'cancelled' ? (
                               <span style={{ color: '#dc2626', fontWeight: 800 }}>
-                                {lang === 'ta' ? 'ரத்து (CANCELED)' : 'CANCELED'}
+                                {lang === 'ta' ? 'ரத்து செய்யப்பட்டது' : 'CANCELED'}
                               </span>
                             ) : inv.due > 0 ? (
                               <span style={{ color: '#b45309', fontWeight: 700 }}>
-                                Due: {formatMoney(Number(inv.due))}
+                                {lang === 'ta' ? 'பாக்கி:' : 'Due:'} {formatMoney(Number(inv.due))}
                               </span>
                             ) : (
-                              <span style={{ color: '#16a34a', fontWeight: 700 }}>Paid</span>
+                              <span style={{ color: '#16a34a', fontWeight: 700 }}>
+                                {lang === 'ta' ? 'செலுத்தப்பட்டது' : 'Paid'}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -446,7 +448,7 @@ export function Reports({
           })
         ) : (
           <div style={{ padding: 30, textAlign: 'center', color: '#94a3b8', background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0' }}>
-            <p>{lang === 'ta' ? 'பொருத்தமான இன்வாய்ஸ்கள் எதுவும் இல்லை' : 'No invoices found for the selected filter.'}</p>
+            <p>{lang === 'ta' ? 'பொருத்தமான பில்கள் எதுவும் இல்லை' : 'No invoices found for the selected filter.'}</p>
           </div>
         )}
       </section>

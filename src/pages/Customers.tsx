@@ -5,7 +5,7 @@ import type { Customer, CreatedInvoice, Role } from '../types';
 import { Icon } from '../components/Icon';
 import { AddCustomerModal } from '../components/modals/AddCustomerModal';
 import { PrintInvoiceModal } from '../components/modals/PrintInvoiceModal';
-import { formatMoney } from '../utils/formatters';
+import { formatMoney, buildWhatsAppUrl } from '../utils/formatters';
 import { toInvoice } from '../utils/receipt';
 
 export function Customers({
@@ -189,7 +189,7 @@ export function Customers({
     } catch (err: any) {
       showToast(
         lang === 'ta'
-          ? `இன்வாய்ஸ் ${invoiceNumber} ஏற்ற முடியவில்லை`
+          ? `பில் ${invoiceNumber} ஏற்ற முடியவில்லை`
           : `Could not load invoice ${invoiceNumber}: ${err.message || 'Error'}`,
         'error',
       );
@@ -204,7 +204,7 @@ export function Customers({
       >
         <div>
           <p className="eyebrow">{t('customers')}</p>
-          <h1>{lang === 'ta' ? 'வாடிக்கையாளர் கணக்கு & லெட்ஜர்' : 'Customer Accounts & Ledger'}</h1>
+          <h1>{lang === 'ta' ? 'வாடிக்கையாளர் கணக்கு & பேரேடு' : 'Customer Accounts & Ledger'}</h1>
         </div>
         <div className="page-title-actions" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
@@ -494,7 +494,31 @@ export function Customers({
                       )}
                     </div>
 
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <a
+                        href={buildWhatsAppUrl(
+                          selected.phone,
+                          lang === 'ta'
+                            ? `வணக்கம் ${selected.name_ta || selected.name}, உங்கள் தற்போதைய கணக்கு நிலுவை: ${formatMoney(selected.balance)}, வைத்திருக்கும் 19L கேன்கள்: ${selected.cans}. நன்றி.`
+                            : `Hello ${selected.name}, your current account balance is ${formatMoney(selected.balance)} and 19L cans held: ${selected.cans}. Thank you.`,
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-modify-large"
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: 13,
+                          background: '#16A34A',
+                          color: '#FFFFFF',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                        title={t('sendReminderWhatsApp')}
+                      >
+                        <span>📲 {t('shareWhatsApp')}</span>
+                      </a>
                       {isManagerOrOwner ? (
                         <>
                           <button
@@ -530,7 +554,9 @@ export function Customers({
                           </button>
                         </>
                       ) : (
-                        <span style={{ fontSize: 12, color: '#94a3b8' }}>View Only</span>
+                        <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                          {lang === 'ta' ? 'பார்வைக்கு மட்டும்' : 'View Only'}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -620,19 +646,19 @@ export function Customers({
 
                 {loadingStatement ? (
                   <div style={{ padding: 20, textAlign: 'center', color: '#64748b' }}>
-                    Loading statement...
+                    {lang === 'ta' ? 'கணக்கு அறிக்கை ஏற்றப்படுகிறது...' : 'Loading statement...'}
                   </div>
                 ) : statementRows.length > 0 ? (
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                       <thead>
                         <tr style={{ background: '#f1f5f9', textAlign: 'left', borderBottom: '2px solid #cbd5e1' }}>
-                          <th style={{ padding: '8px 10px' }}>Date</th>
-                          <th style={{ padding: '8px 10px' }}>Type</th>
-                          <th style={{ padding: '8px 10px' }}>Reference</th>
-                          <th style={{ padding: '8px 10px', textAlign: 'right' }}>Debit (+)</th>
-                          <th style={{ padding: '8px 10px', textAlign: 'right' }}>Credit (-)</th>
-                          <th style={{ padding: '8px 10px', textAlign: 'right' }}>Balance</th>
+                          <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'தேதி' : 'Date'}</th>
+                          <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'வகை' : 'Type'}</th>
+                          <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'குறிப்பு' : 'Reference'}</th>
+                          <th style={{ padding: '8px 10px', textAlign: 'right' }}>{lang === 'ta' ? 'பற்று (+)' : 'Debit (+)'}</th>
+                          <th style={{ padding: '8px 10px', textAlign: 'right' }}>{lang === 'ta' ? 'வரவு (-)' : 'Credit (-)'}</th>
+                          <th style={{ padding: '8px 10px', textAlign: 'right' }}>{lang === 'ta' ? 'நிலுவை' : 'Balance'}</th>
                         </tr>
                       </thead>
                       <tbody>

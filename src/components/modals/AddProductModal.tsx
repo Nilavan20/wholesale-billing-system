@@ -198,11 +198,11 @@ export function AddProductModal({
                 value={unit}
                 onChange={(e) => setUnit(e.target.value as typeof unit)}
               >
-                <option value="bottle">Bottle</option>
-                <option value="can">Can</option>
-                <option value="case">Case</option>
-                <option value="pack">Pack</option>
-                <option value="unit">Unit</option>
+                <option value="bottle">{lang === 'ta' ? 'போத்தல் (Bottle)' : 'Bottle'}</option>
+                <option value="can">{lang === 'ta' ? 'கேன் (Can)' : 'Can'}</option>
+                <option value="case">{lang === 'ta' ? 'பெட்டி (Case)' : 'Case'}</option>
+                <option value="pack">{lang === 'ta' ? 'பேக் (Pack)' : 'Pack'}</option>
+                <option value="unit">{lang === 'ta' ? 'அலகு (Unit)' : 'Unit'}</option>
               </select>
             </label>
           </div>

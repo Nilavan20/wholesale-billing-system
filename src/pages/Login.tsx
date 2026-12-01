@@ -194,7 +194,7 @@ export function Login({
         backgroundSize: '24px 24px',
         display: 'flex',
         flexDirection: 'column',
-        fontFamily: 'Nunito Variable, -apple-system, BlinkMacSystemFont, sans-serif',
+        fontFamily: '"Nunito Variable", "Noto Sans Tamil Variable", "Noto Sans Tamil", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       {/* Top Navigation Bar */}

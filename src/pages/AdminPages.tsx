@@ -190,8 +190,9 @@ export function StaffPage({ token }: { token: string }) {
                   {lang === 'ta' && m.name_ta ? m.name_ta : m.name}
                 </b>
                 <small style={{ display: 'block', color: '#64748b', fontWeight: 700 }}>
-                  {m.role.toUpperCase()} • {m.is_active ? 'Active' : 'Disabled'}
-                  {m.is_locked ? ' • LOCKED' : ''}
+                  {lang === 'ta'
+                    ? `${m.role === 'owner' ? 'உரிமையாளர்' : m.role === 'manager' ? 'மேலாளர்' : 'பணியாளர்'} • ${m.is_active ? 'செயலில்' : 'முடக்கப்பட்டது'}${m.is_locked ? ' • பூட்டப்பட்டுள்ளது' : ''}`
+                    : `${m.role.toUpperCase()} • ${m.is_active ? 'Active' : 'Disabled'}${m.is_locked ? ' • LOCKED' : ''}`}
                 </small>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -200,9 +201,9 @@ export function StaffPage({ token }: { token: string }) {
                   onChange={(e) => handleUpdateStaff(m, { role: e.target.value as Role })}
                   style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, fontWeight: 700 }}
                 >
-                  <option value="employee">Employee</option>
-                  <option value="manager">Manager</option>
-                  <option value="owner">Owner</option>
+                  <option value="employee">{lang === 'ta' ? 'பணியாளர்' : 'Employee'}</option>
+                  <option value="manager">{lang === 'ta' ? 'மேலாளர்' : 'Manager'}</option>
+                  <option value="owner">{lang === 'ta' ? 'உரிமையாளர்' : 'Owner'}</option>
                 </select>
                 <button
                   type="button"
@@ -383,19 +384,23 @@ export function AuditLogPage({ token }: { token: string }) {
 
       <div className="workflow-card" style={{ padding: 16 }}>
         {loading ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Loading audit log...</div>
+          <div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>
+            {lang === 'ta' ? 'செயல்பாட்டுப் பதிவு ஏற்றப்படுகிறது...' : 'Loading audit log...'}
+          </div>
         ) : rows.length === 0 ? (
-          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>No audit entries yet.</div>
+          <div style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>
+            {lang === 'ta' ? 'தணிக்கை பதிவுகள் எதுவும் இல்லை.' : 'No audit entries yet.'}
+          </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
                 <tr style={{ background: '#f1f5f9', borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>Timestamp</th>
-                  <th style={{ padding: '8px 10px' }}>Actor</th>
-                  <th style={{ padding: '8px 10px' }}>Action</th>
-                  <th style={{ padding: '8px 10px' }}>Entity</th>
-                  <th style={{ padding: '8px 10px' }}>Reason / Details</th>
+                  <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'நேரம்' : 'Timestamp'}</th>
+                  <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'பயனர்' : 'Actor'}</th>
+                  <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'செயல்' : 'Action'}</th>
+                  <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'பகுதி' : 'Entity'}</th>
+                  <th style={{ padding: '8px 10px' }}>{lang === 'ta' ? 'காரணம் / விவரம்' : 'Reason / Details'}</th>
                 </tr>
               </thead>
               <tbody>

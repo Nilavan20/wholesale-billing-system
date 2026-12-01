@@ -141,10 +141,10 @@ class CustomersPage(QWidget):
                     bal_item.setForeground(Qt.darkGreen)
                 self.table_customers.setItem(row, 4, bal_item)
 
-                bot_item = QTableWidgetItem(f"{summary['outstanding_bottles_19l']} bottles")
+                bot_item = QTableWidgetItem(f"{summary['outstanding_bottles_19l']} {t('units_suffix', 'bottles')}")
                 self.table_customers.setItem(row, 5, bot_item)
 
-                status_item = QTableWidgetItem("Active" if c.is_active else "Archived")
+                status_item = QTableWidgetItem(t("active", "Active") if c.is_active else t("inactive", "Archived"))
                 status_item.setForeground(Qt.darkGreen if c.is_active else Qt.gray)
                 self.table_customers.setItem(row, 6, status_item)
 
@@ -154,43 +154,43 @@ class CustomersPage(QWidget):
                 btn_box.setSpacing(6)
 
                 if c.is_active:
-                    btn_stmt = QPushButton("📜 Statement")
+                    btn_stmt = QPushButton(t("btn_statement", "📜 Statement"))
                     btn_stmt.setStyleSheet("background-color: #0F766E; color: white; border-radius: 4px; padding: 3px 8px; font-size: 11px;")
                     btn_stmt.setToolTip("View full customer ledger statement, bills, payments, and running balance")
                     btn_stmt.clicked.connect(lambda _, cid=c.id, name=c.name: self.view_statement(cid, name))
                     btn_box.addWidget(btn_stmt)
 
-                    btn_pay = QPushButton("💳 Pay")
+                    btn_pay = QPushButton(t("btn_pay_short", "💳 Pay"))
                     btn_pay.setProperty("class", "ActionBtnPay")
                     btn_pay.setToolTip("Record payment from customer")
                     btn_pay.clicked.connect(lambda _, cid=c.id: self.receive_payment(cid))
                     btn_box.addWidget(btn_pay)
 
-                    btn_price = QPushButton("💲 Prices")
+                    btn_price = QPushButton(t("btn_prices", "💲 Prices"))
                     btn_price.setProperty("class", "ActionBtnPrice")
                     btn_price.setToolTip("Set or edit agreed product selling prices for this customer")
                     btn_price.clicked.connect(lambda _, cid=c.id: self.manage_customer_prices(cid))
                     btn_box.addWidget(btn_price)
 
-                    btn_edit = QPushButton("✏ Edit")
+                    btn_edit = QPushButton(t("btn_edit_short", "✏ Edit"))
                     btn_edit.setProperty("class", "ActionBtnEdit")
                     btn_edit.setToolTip("Edit customer profile and credit limit")
                     btn_edit.clicked.connect(lambda _, cid=c.id: self.edit_customer(cid))
                     btn_box.addWidget(btn_edit)
 
-                    btn_remove = QPushButton("🗑 Remove")
+                    btn_remove = QPushButton(t("btn_remove_short", "🗑 Remove"))
                     btn_remove.setProperty("class", "ActionBtnRemove")
                     btn_remove.setToolTip("Safely archive or delete customer")
                     btn_remove.clicked.connect(lambda _, cid=c.id, name=c.name: self.action_remove_customer(cid, name))
                     btn_box.addWidget(btn_remove)
                 else:
-                    btn_reactivate = QPushButton("↺ Reactivate")
+                    btn_reactivate = QPushButton(f"↺ {t('btn_reactivate', 'Reactivate')}")
                     btn_reactivate.setProperty("class", "ActionBtnReactivate")
                     btn_reactivate.setToolTip("Reactivate archived customer")
                     btn_reactivate.clicked.connect(lambda _, cid=c.id, name=c.name: self.action_reactivate_customer(cid, name))
                     btn_box.addWidget(btn_reactivate)
 
-                    btn_edit = QPushButton("✏ Edit")
+                    btn_edit = QPushButton(t("btn_edit_short", "✏ Edit"))
                     btn_edit.setProperty("class", "ActionBtnEdit")
                     btn_edit.setToolTip("Edit customer profile")
                     btn_edit.clicked.connect(lambda _, cid=c.id: self.edit_customer(cid))

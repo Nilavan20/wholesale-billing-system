@@ -285,17 +285,18 @@ class MainWindow(QMainWindow):
         if curr:
             try:
                 name = curr.full_name or curr.username
-                role = (curr.role or "Employee").upper()
+                raw_role = (curr.role or "Employee").lower()
             except Exception:
                 try:
                     with get_db_session() as s:
                         u = s.get(User, curr.id)
                         name = (u.full_name or u.username) if u else "User"
-                        role = (u.role or "Employee").upper() if u else "EMPLOYEE"
+                        raw_role = (u.role or "Employee").lower() if u else "employee"
                 except Exception:
                     name = "User"
-                    role = "OWNER"
-            self.lbl_user.setText(f"👤 {name} ({role})")
+                    raw_role = "owner"
+            role_lbl = t(f"role_{raw_role}", raw_role.upper())
+            self.lbl_user.setText(f"👤 {name} ({role_lbl})")
         else:
             self.lbl_user.setText("👤 Guest")
 
@@ -361,6 +362,7 @@ class MainWindow(QMainWindow):
 
         # Top bar toggle
         self.btn_lang.setText("Language: English" if get_language() == "en" else "Language: தமிழ் (Tamil)")
+        self.update_user_display()
         if hasattr(self, 'btn_lock'):
             self.btn_lock.setText(t("btn_lock_screen", "🔒 Lock Screen"))
         if hasattr(self, 'btn_logout'):

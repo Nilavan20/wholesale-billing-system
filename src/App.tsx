@@ -94,10 +94,10 @@ function PinLockOverlay({
       <div className="pin-lock-card" style={{ maxWidth: 440, width: '100%', borderRadius: 16 }}>
         <div style={{ textAlign: 'center', marginBottom: 16 }}>
           <div style={{ color: '#64748B', fontSize: 13, fontWeight: 800, marginBottom: 8, letterSpacing: '0.04em' }}>
-            💧 WATER BUSINESS MANAGER
+            💧 {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர்' : 'WATER BUSINESS MANAGER'}
           </div>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, color: '#0284C7', letterSpacing: '-0.02em' }}>
-            🔒 {lang === 'ta' ? 'திரை பூட்டப்பட்டுள்ளது' : 'Terminal Locked'}
+            🔒 {t('lockModalTitle')}
           </h2>
           <div
             style={{
@@ -116,12 +116,12 @@ function PinLockOverlay({
             }}
           >
             <span>👤</span>
-            <span>{session.name} ({session.role.toUpperCase()})</span>
+            <span>
+              {session.name} ({t(session.role)})
+            </span>
           </div>
           <p style={{ margin: '6px 0 0 0', fontSize: 12.5, color: '#64748B', fontWeight: 600 }}>
-            {lang === 'ta'
-              ? 'பூட்டைத் திறக்க உங்கள் 4-8 இலக்க PIN எண்ணை உள்ளிடவும்'
-              : 'Enter 4-8 digit PIN to unlock terminal'}
+            {t('lockModalSubtitle')}
           </p>
         </div>
 
@@ -238,12 +238,37 @@ function AuthenticatedApp({
     };
   }, [locked, resetIdleTimer]);
 
-  const setScreen = (next: Screen) => {
-    if ((next === 'staff' || next === 'shop' || next === 'audit') && session.role !== 'owner') {
-      return;
-    }
-    setScreenState(next);
-  };
+  const setScreen = useCallback(
+    (next: Screen) => {
+      if ((next === 'staff' || next === 'shop' || next === 'audit') && session.role !== 'owner') {
+        return;
+      }
+      setScreenState(next);
+    },
+    [session.role],
+  );
+
+  // Global Alt+1..4 keyboard shortcuts for fast terminal navigation
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if (locked || !e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === '1') {
+        e.preventDefault();
+        setScreen('sale');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        setScreen('stock');
+      } else if (e.key === '3') {
+        e.preventDefault();
+        setScreen('payments');
+      } else if (e.key === '4') {
+        e.preventDefault();
+        setScreen('reports');
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [locked, setScreen]);
 
   const goHome = () => setScreen('home');
 

@@ -1,9 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-import type { IconName, Role, Screen, Product } from '../types';
+import type { IconName, Role, Screen, Product, Customer } from '../types';
 import { Icon } from '../components/Icon';
 import { formatMoney } from '../utils/formatters';
+
+interface RecentBillRow {
+  id: string;
+  invoice_number: string;
+  customer_name: string;
+  total: number;
+  due: number;
+  status: string;
+}
 
 export function Home({
   setScreen,
@@ -22,6 +31,8 @@ export function Home({
     profit: null as number | null,
   });
   const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [recentBills, setRecentBills] = useState<RecentBillRow[]>([]);
   const [loadingStock, setLoadingStock] = useState(true);
   const [stockError, setStockError] = useState(false);
 
@@ -74,6 +85,18 @@ export function Home({
       .finally(() => {
         setLoadingStock(false);
       });
+
+    // 3. Fetch Customers for live 19L cans at customers & priority collections
+    api
+      .get<Customer[]>('/customers/list', token)
+      .then((rows) => setCustomers(Array.isArray(rows) ? rows : []))
+      .catch(() => setCustomers([]));
+
+    // 4. Fetch Today's Recent Invoices
+    api
+      .get<RecentBillRow[]>('/invoices/list?date_filter=today&limit=5', token)
+      .then((rows) => setRecentBills(Array.isArray(rows) ? rows : []))
+      .catch(() => setRecentBills([]));
   }, [token, isManagerOrOwner]);
 
   const openStockForProduct = (typeId?: string) => {
@@ -87,11 +110,20 @@ export function Home({
     setScreen('stock');
   };
 
-  // 19L can stats
-  const can19L = products.find((p) => String(p.type_id).includes('19L') || p.name.includes('19 L') || p.name.includes('19L'));
-  const can19Stock = can19L?.stock ?? 45;
-  const can19Used = can19L?.used_empties_count ?? 18;
-  const can19Damaged = can19L?.damaged_empties_count ?? 2;
+  // Live 19L can stats (never hardcoded)
+  const can19L = products.find(
+    (p) => Boolean(p.is_returnable) || String(p.type_id).includes('19L') || p.name.includes('19 L') || p.name.includes('19L'),
+  );
+  const can19Stock = can19L ? Number(can19L.stock ?? 0) : 0;
+  const can19Used = can19L ? Number(can19L.used_empties_count ?? 0) : 0;
+  const can19Damaged = can19L ? Number(can19L.damaged_empties_count ?? 0) : 0;
+  const cansAtCustomers = customers.reduce((sum, c) => sum + Number(c.cans ?? 0), 0);
+
+  // Top overdue / held-can accounts
+  const priorityCustomers = customers
+    .filter((c) => Number(c.balance ?? 0) > 0 || Number(c.cans ?? 0) > 0)
+    .sort((a, b) => Number(b.balance ?? 0) - Number(a.balance ?? 0) || Number(b.cans ?? 0) - Number(a.cans ?? 0))
+    .slice(0, 4);
 
   // Filter low stock products for attention
   const lowStockItems = products
@@ -249,7 +281,7 @@ export function Home({
           </div>
           <div className="pro-kpi-foot">
             <span className="pro-badge-neutral">
-              {isManagerOrOwner ? t('fifoMargin') : role.toUpperCase()}
+              {isManagerOrOwner ? t('fifoMargin') : isTa ? t(role) : role.toUpperCase()}
             </span>
             <span>{t('excludesExpenses')}</span>
           </div>
@@ -321,12 +353,59 @@ export function Home({
               ))}
             </div>
           </div>
+
+          {/* Today's Recent Invoices */}
+          <div className="pro-card">
+            <div className="pro-card-header">
+              <div>
+                <h2 className="pro-card-title">{t('recentBillsToday')}</h2>
+                <p className="pro-card-subtitle">{t('recentBillsSub')}</p>
+              </div>
+              <button
+                type="button"
+                className="pro-link-btn"
+                onClick={() => setScreen('reports')}
+              >
+                {t('viewAll')} →
+              </button>
+            </div>
+
+            {recentBills.length === 0 ? (
+              <div style={{ padding: '14px 12px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                {t('noRecentBills')}
+              </div>
+            ) : (
+              <div className="pro-stock-alert-list">
+                {recentBills.map((b) => (
+                  <div
+                    key={b.id || b.invoice_number}
+                    className="pro-stock-alert-item"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => setScreen('reports')}
+                  >
+                    <div className="pro-stock-alert-info">
+                      <b className="pro-stock-name">{b.invoice_number}</b>
+                      <span className="pro-stock-sku">{b.customer_name}</span>
+                    </div>
+                    <div className="pro-stock-alert-actions">
+                      <b className="tabular-nums" style={{ fontSize: 13.5, color: '#0F172A' }}>
+                        {formatMoney(Number(b.total || 0))}
+                      </b>
+                      <span className={`pro-stock-pill ${b.due > 0 ? 'warning' : ''}`} style={b.due > 0 ? undefined : { background: '#DCFCE7', color: '#166534' }}>
+                        {b.due > 0 ? `${t('dueLabel')}: ${formatMoney(b.due)}` : t('paidBadge')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Column: Inventory Health & 19L Containers */}
         <div className="pro-col-side">
           {/* 19L Container Tracking Card */}
-          <div className="pro-card" style={{ marginBottom: 16 }}>
+          <div className="pro-card">
             <div className="pro-card-header">
               <div>
                 <h2 className="pro-card-title">
@@ -356,7 +435,7 @@ export function Home({
               </div>
               <div className="pro-matrix-cell">
                 <span className="pro-matrix-label">{t('atCustomers')}</span>
-                <b className="pro-matrix-val text-blue">11</b>
+                <b className="pro-matrix-val text-blue">{cansAtCustomers}</b>
               </div>
               <div className="pro-matrix-cell">
                 <span className="pro-matrix-label">{t('damagedCount')}</span>
@@ -386,12 +465,13 @@ export function Home({
             </div>
 
             {loadingStock ? (
-              <div style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                Loading...
+              <div style={{ display: 'grid', gap: 8, padding: '4px 0' }} aria-label={t('loadingInventory')}>
+                <div className="wbm-skeleton-row" />
+                <div className="wbm-skeleton-row" />
               </div>
             ) : stockError ? (
               <div style={{ padding: '16px', color: '#DC2626', fontSize: 13 }}>
-                Unable to query inventory levels
+                {t('unableLoadInventory')}
               </div>
             ) : lowStockItems.length > 0 ? (
               <div className="pro-stock-alert-list">
@@ -404,7 +484,7 @@ export function Home({
                           {isTa && item.ta ? item.ta : item.name}
                         </b>
                         <span className="pro-stock-sku">
-                          {item.unit} • Threshold: {item.low_stock_limit ?? 10}
+                          {item.unit} • {t('threshold')}: {item.low_stock_limit ?? 10}
                         </span>
                       </div>
 
@@ -436,6 +516,58 @@ export function Home({
                     {t('allHealthySub')}
                   </small>
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Priority Collections & Held Cans */}
+          <div className="pro-card">
+            <div className="pro-card-header">
+              <div>
+                <h2 className="pro-card-title">{t('priorityAccounts')}</h2>
+                <p className="pro-card-subtitle">{t('priorityAccountsSub')}</p>
+              </div>
+              <button
+                type="button"
+                className="pro-link-btn"
+                onClick={() => setScreen('payments')}
+              >
+                {t('collectNow')} →
+              </button>
+            </div>
+
+            {priorityCustomers.length === 0 ? (
+              <div style={{ padding: '12px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                {t('noOverdueBalances')}
+              </div>
+            ) : (
+              <div className="pro-stock-alert-list">
+                {priorityCustomers.map((c) => (
+                  <div key={c.id} className="pro-stock-alert-item">
+                    <div className="pro-stock-alert-info">
+                      <b className="pro-stock-name">
+                        {isTa && c.name_ta ? c.name_ta : c.name}
+                      </b>
+                      <span className="pro-stock-sku">
+                        {c.cans > 0 ? `${c.cans} ${t('cansLabel')}` : c.phone || '—'}
+                      </span>
+                    </div>
+                    <div className="pro-stock-alert-actions">
+                      {c.balance > 0 && (
+                        <span className="pro-stock-pill warning">
+                          {formatMoney(c.balance)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="pro-btn-restock"
+                        onClick={() => setScreen('payments')}
+                      >
+                        {t('collectNow')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

@@ -40,7 +40,7 @@ class DashboardPage(QWidget):
         title_col = QVBoxLayout()
         title_col.setSpacing(4)
 
-        self.lbl_status = QLabel("● SYSTEM OPERATIONAL")
+        self.lbl_status = QLabel(t("system_operational", "● SYSTEM OPERATIONAL"))
         self.lbl_status.setStyleSheet(
             "color: #16A34A; font-size: 11px; font-weight: 800; letter-spacing: 0.5px;"
         )
@@ -50,7 +50,7 @@ class DashboardPage(QWidget):
         self.lbl_title.setStyleSheet("font-size: 22px; font-weight: 800; color: #0F172A; letter-spacing: -0.3px;")
         title_col.addWidget(self.lbl_title)
 
-        self.lbl_sub = QLabel("Real-time financial status, wholesale billing, inventory valuation & bottle circulation")
+        self.lbl_sub = QLabel(t("exec_dashboard_sub", "Real-time financial status, wholesale billing, inventory valuation & bottle circulation"))
         self.lbl_sub.setStyleSheet("color: #64748B; font-size: 12.5px; font-weight: 500;")
         title_col.addWidget(self.lbl_sub)
         header_layout.addLayout(title_col)
@@ -58,7 +58,7 @@ class DashboardPage(QWidget):
         header_layout.addStretch()
 
         # Last Backup Pill
-        self.lbl_last_backup = QLabel("💾 Checking Backup...")
+        self.lbl_last_backup = QLabel(t("backup_checking", "💾 Checking Backup..."))
         self.lbl_last_backup.setStyleSheet(
             "background-color: #F1F5F9; color: #475569; padding: 6px 12px; border-radius: 6px; font-size: 11.5px; font-weight: 600; border: 1px solid #E2E8F0;"
         )
@@ -414,7 +414,7 @@ class DashboardPage(QWidget):
             # Check last backup
             profile = session.query(BusinessProfile).first()
             if profile and profile.last_backup_at:
-                self.lbl_last_backup.setText(f"💾 Backup: {profile.last_backup_at.strftime('%Y-%m-%d %H:%M')}")
+                self.lbl_last_backup.setText(f"{t('backup_prefix', '💾 Backup:')} {profile.last_backup_at.strftime('%Y-%m-%d %H:%M')}")
                 self.lbl_last_backup.setStyleSheet(
                     "background-color: #DCFCE7; color: #166534; padding: 6px 12px; border-radius: 6px; font-size: 11.5px; font-weight: 600; border: 1px solid #BBF7D0;"
                 )
@@ -424,24 +424,24 @@ class DashboardPage(QWidget):
                     latest = max(backup_files, key=lambda f: f.stat().st_mtime)
                     mtime = latest.stat().st_mtime
                     dt_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")
-                    self.lbl_last_backup.setText(f"💾 Backup: {dt_str}")
+                    self.lbl_last_backup.setText(f"{t('backup_prefix', '💾 Backup:')} {dt_str}")
                     self.lbl_last_backup.setStyleSheet(
                         "background-color: #DCFCE7; color: #166534; padding: 6px 12px; border-radius: 6px; font-size: 11.5px; font-weight: 600; border: 1px solid #BBF7D0;"
                     )
                 else:
-                    self.lbl_last_backup.setText("⚠️ Backup Pending")
+                    self.lbl_last_backup.setText(t("backup_pending", "⚠️ Backup Pending"))
                     self.lbl_last_backup.setStyleSheet(
                         "background-color: #FEF3C7; color: #92400E; padding: 6px 12px; border-radius: 6px; font-size: 11.5px; font-weight: 600; border: 1px solid #FDE68A;"
                     )
 
             m = ReportService.get_dashboard_metrics(session)
 
-            self.card_today_sales.update_value(m["today_sales_display"], "Gross billing volume today")
-            self.card_monthly_rev.update_value(m["monthly_sales_display"], "Current calendar month revenue")
-            self.card_monthly_profit.update_value(m["monthly_net_profit_display"], "Operating revenue less COGS")
-            self.card_cust_credit.update_value(m["total_customer_credit_display"], "Outstanding credit on accounts")
-            self.card_advances.update_value(m["total_customer_advances_display"], "Prepaid customer deposits")
-            self.card_inventory_val.update_value(m["total_inventory_valuation_display"], "Total FIFO asset valuation")
+            self.card_today_sales.update_value(m["today_sales_display"], t("note_today_sales", "Gross billing volume today"))
+            self.card_monthly_rev.update_value(m["monthly_sales_display"], t("note_monthly_rev", "Current calendar month revenue"))
+            self.card_monthly_profit.update_value(m["monthly_net_profit_display"], t("note_monthly_profit", "Operating revenue less COGS"))
+            self.card_cust_credit.update_value(m["total_customer_credit_display"], t("note_cust_credit", "Outstanding credit on accounts"))
+            self.card_advances.update_value(m["total_customer_advances_display"], t("note_advances", "Prepaid customer deposits"))
+            self.card_inventory_val.update_value(m["total_inventory_valuation_display"], t("note_inventory_val", "Total FIFO asset valuation"))
 
             full_qty = int(m.get('bottles_full_19l', 0))
             empty_qty = int(m.get('bottles_empty_19l', 0))
@@ -456,18 +456,20 @@ class DashboardPage(QWidget):
             # Fill stock table
             stock_list = m["stock_by_product"]
             self.table_stock.setRowCount(len(stock_list))
+            units_lbl = t("units_suffix", "units")
+            low_lbl = t("low_stock_tag", "LOW STOCK")
             for row, p in enumerate(stock_list):
                 self.table_stock.setItem(row, 0, QTableWidgetItem(str(p["code"])))
                 self.table_stock.setItem(row, 1, QTableWidgetItem(str(p["name"])))
                 self.table_stock.setItem(row, 2, QTableWidgetItem(str(p["bottle_size"])))
 
-                item_qty = QTableWidgetItem(f"{p['available_qty']} units")
+                item_qty = QTableWidgetItem(f"{p['available_qty']} {units_lbl}")
                 if p["is_low_stock"]:
                     item_qty.setForeground(QColor("#DC2626"))
-                    item_qty.setText(f"{p['available_qty']} units (LOW STOCK)")
+                    item_qty.setText(f"{p['available_qty']} {units_lbl} ({low_lbl})")
                 self.table_stock.setItem(row, 3, item_qty)
 
-                self.table_stock.setItem(row, 4, QTableWidgetItem(f"{p['min_stock_level']} units"))
+                self.table_stock.setItem(row, 4, QTableWidgetItem(f"{p['min_stock_level']} {units_lbl}"))
                 self.table_stock.setItem(row, 5, QTableWidgetItem(str(p["valuation_display"])))
 
     def action_receive_payment(self):

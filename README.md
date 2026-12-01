@@ -1,9 +1,11 @@
 # Wholesale Billing and Stock Management System
-### Bottled Water Stock, Billing, Credit, 19L Refill, Revenue & Accounting Desktop Application
+### Bottled Water Stock, Billing, Credit, 19L Refill, Revenue & Accounting System
 
-A complete, production-grade wholesale billing and stock management desktop system built specifically for bottled water wholesale distributors in Sri Lanka.
+A complete, production-grade wholesale billing and stock management system built specifically for bottled water wholesale distributors in Sri Lanka.
 
-The system is developed with **Python 3.13**, **PySide6 (Qt6)**, and an authoritative **PostgreSQL** relational database backend containing business logic, FIFO inventory picking algorithms, and transaction safeguards.
+The repository includes:
+- **Desktop Application (Primary):** Developed with **Python 3.13**, **PySide6 (Qt6)**, and an authoritative **PostgreSQL** relational database backend containing business logic, FIFO inventory picking algorithms, and transaction safeguards.
+- **Web Interface (`http://localhost:3000`):** Responsive **React 19 + TypeScript + Vite** frontend served by **Express** (`server.ts`) with SQLite persistence (`data/wholesale-billing.db`), matching the Water Business Manager executive theme, dark-navy collapsible sidebar, and full English/Tamil (`தமிழ்`) support.
 
 ---
 
@@ -39,7 +41,9 @@ This system provides end-to-end management for bottled water distribution:
 - **High-Speed POS Billing:** Fast invoice entry with customer search, customer-specific agreed selling prices, custom price overrides, and mixed payment settlements.
 - **19L Returnable Bottle Lifecycle:** Tracks 5 physical container states: Full in warehouse, Empty in warehouse, Held by customers, In cleaning/refill, and Damaged/lost. Supports refill batch costing (water treatment, caps, direct costs) and empty bottle returns without requiring a water purchase.
 - **Customer Ledger & Credit Management:** Real-time customer balances, credit limits, overdue tracking, payment allocation against oldest invoices, and automatic handling of customer advance overpayments.
-- **Bilingual Interface & Documents:** Full bilingual interface supporting English and Tamil (தமிழ் Unicode) with dynamic language toggling.
+- **Executive Dashboards (Desktop & Web):** Real-time revenue, collections, gross profit, 19L circulation matrix (filled at plant, empty at plant, with customers, damaged), low-stock replenishment alerts, today's recent bills, and priority collections.
+- **Bilingual Interface & Documents:** Full bilingual interface supporting English and Tamil (தமிழ் Unicode) with consistent Noto Sans Tamil typography and instant language toggling across all screens, modals, tables, and receipts.
+- **Keyboard-First & Rapid POS Workflows:** Global navigation shortcuts (`F1`–`F3`, `Ctrl+L` on desktop; `Alt+1`–`Alt+4`, `Ctrl+Enter` on web), one-click **Walk-in Cash**, **Repeat Last Order**, and **WhatsApp** invoice/balance sharing.
 - **Financial Accounting & Multi-Tab Excel Export:** Reconciled Cashbook, Profit & Loss statements, Product Sales summaries with returns deduction, and Customer Balances exported to formatted Excel spreadsheets.
 - **Daily Register Closing:** Denomination counting sheet tailored for Sri Lankan Rupee currency notes and coins (Rs. 5000, 1000, 500, 100, 50, 20, etc.) with system cash reconciliation.
 - **Role-Based Security:** Distinct permissions for Owner (Admin), Manager, and Cashier (Employee) with Quick PIN access, password hashing, and failed-attempt account lockout.
@@ -69,11 +73,12 @@ This system provides end-to-end management for bottled water distribution:
 └────────────────────────────────────────────────────────┘
 ```
 
-- **Frontend / UI:** Python 3.13, PySide6 6.6+ (Qt6), Custom stylesheet with responsive desktop layout.
-- **Authentication & Security:** Argon2id password hashing with legacy pgcrypto `crypt()` fallback, session tokens, and automatic screen locking.
+- **Frontend / Desktop UI:** Python 3.13, PySide6 6.6+ (Qt6), Custom stylesheet with responsive desktop layout.
+- **Web Interface:** React 19, TypeScript, Vite 8, Express 4, SQLite (`node:sqlite`), Noto Sans Tamil & Nunito fonts.
+- **Authentication & Security:** Argon2id password hashing with legacy pgcrypto `crypt()` fallback, session tokens, salted PINs, 5-attempt lockout, and automatic screen locking.
 - **Database Driver & ORM:** PostgreSQL 14–18, SQLAlchemy 2.0+, `psycopg` 3.2+ (binary), Alembic.
-- **Reporting & Data Export:** OpenPyXL 3.1+ for styled multi-tab Excel workbooks.
-- **Test Framework:** Pytest 8.0+ with transaction rollback test fixtures.
+- **Reporting & Data Export:** OpenPyXL 3.1+ for styled multi-tab Excel workbooks; Canvas + jsPDF offline A4/80mm Tamil & English PDFs on Web.
+- **Test Frameworks:** Pytest 8.0+ (Desktop/PostgreSQL) and `tsx` 14-gate verification suite (Web).
 
 ---
 
@@ -88,6 +93,7 @@ Before setting up the project, ensure your workstation meets the following requi
 | **PostgreSQL** | PostgreSQL 14 (64-bit) | PostgreSQL 18 (64-bit) | `psql --version` |
 | **Git** | Git for Windows 2.30+ | Git for Windows 2.40+ | `git --version` |
 | **PowerShell** | PowerShell 5.1 | PowerShell 7+ | `$PSVersionTable.PSVersion` |
+| **Node.js** *(Web UI)* | Node.js 22.5+ | Node.js 22+ LTS | `node --version` |
 
 > [!IMPORTANT]
 > Ensure both **Python** and **PostgreSQL** `bin` directories (e.g. `C:\Program Files\PostgreSQL\18\bin`) are added to your Windows system `PATH` so `python` and `psql` can be executed from any PowerShell window.
@@ -347,14 +353,29 @@ Remove-Item Env:\PGPASSWORD
 
 ## 14. Application Launch Command
 
-Launch the desktop application using the virtual environment's Python executable:
+### Desktop Application (PySide6 + PostgreSQL)
+
+Double-click **`start.bat`** (auto-detects `.venv` or `venv`, installs dependencies if missing, verifies PostgreSQL and `.env`, and launches `main.py`), or run manually from PowerShell:
 
 ```powershell
-cd C:\Users\User\Downloads\billsystem\wholesale-billing-system
+# Using .venv (or .\venv\Scripts\python.exe if using venv)
 .\.venv\Scripts\python.exe main.py
 ```
 
-### What Happens on Startup:
+*(Tip: For one-command local PostgreSQL setup before launching, you can also run `scripts\setup_database.bat` or `.\venv\Scripts\python.exe scripts\setup_production_db.py --super-pass YOUR_POSTGRES_PASSWORD`.)*
+
+### Web Interface (`http://localhost:3000`)
+
+Double-click **`start-web.bat`**, or run in PowerShell:
+
+```powershell
+npm install --legacy-peer-deps   # First time only
+npm run dev
+```
+
+Then open **`http://localhost:3000`** in your browser.
+
+### What Happens on Desktop Startup:
 1. Verifies that no other instance is currently running (single-instance protection).
 2. Connects to PostgreSQL using `.env` credentials.
 3. Checks for master tables and seeds default product types (`W0500`, `W1000`, `W1500`, `W5000`, `W19000`) if empty.
@@ -499,6 +520,16 @@ The automated test suite runs against the dedicated disposable database (`wholes
 .\.venv\Scripts\python.exe -m pytest tests/ui/ -v
 ```
 
+### Run Web Interface Build & Verification Gates
+```powershell
+# TypeScript typecheck & Vite production bundle
+npm run lint
+npm run build
+
+# 14 end-to-end Web API & accounting verification gates
+npx tsx scripts/verify-all-gates.ts
+```
+
 ---
 
 ## 18. Safe Backup and Restore Verification
@@ -525,7 +556,8 @@ Backups are saved as `.dump` files (custom binary archive format) in `%LOCALAPPD
 
 ### Branching Strategy
 - `main`: Production-ready, fully verified baseline.
-- `sathu-development`: Active integration and development branch.
+- `sathu-development`: Active integration and desktop/PostgreSQL development branch.
+- `nithilaa`: Active branch for Web UI, executive dashboards, and bilingual English/Tamil localization.
 - Feature branches: Create dedicated branches for individual tasks from `main`:
   ```powershell
   git checkout -b feat/your-feature-name main

@@ -11,8 +11,8 @@ export function Logo({
   light?: boolean;
 }) {
   const { lang } = useApp();
-  const title = shopName || (lang === 'ta' ? 'நீர் வணிக மேலாளர்' : 'Water Business Manager');
-  const subtitle = lang === 'ta' ? 'பாட்டில் தண்ணீர் & பில்லிங் முறைமை' : 'Bottled Water & Billing System';
+  const title = shopName || (lang === 'ta' ? 'குடிநீர் வணிக மேலாளர்' : 'Water Business Manager');
+  const subtitle = lang === 'ta' ? 'பாட்டில் குடிநீர் & பில்லிங் அமைப்பு' : 'Bottled Water & Billing System';
 
   return (
     <div className={`logo ${compact ? 'compact' : ''}`}>

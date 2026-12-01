@@ -1156,7 +1156,7 @@ export function Stock({
                     }}
                     onClick={() => setShowHistoryModal(true)}
                   >
-                    {lang === 'ta' ? 'பேட்ச் வரலாறு' : 'Batches & History'}
+                    {lang === 'ta' ? 'தொகுதி வரலாறு' : 'Batches & History'}
                   </button>
 
                   {isManagerOrOwner ? (
@@ -1418,7 +1418,7 @@ export function Stock({
                       </div>
                       <small style={{ color: '#64748b', fontSize: 11, display: 'block', marginTop: 4 }}>
                         {lang === 'ta'
-                          ? 'இந்த பேட்ச்சிற்கான அடக்க விலை பொருளின் அடிப்படை அடக்க விலையை மாற்றாது.'
+                          ? 'இந்தத் தொகுதியின் கொள்முதல் விலை பொருளின் அடிப்படை விலையை மாற்றாது.'
                           : "Overriding cost here applies to this batch only and does not change the product's default cost."}
                       </small>
                     </div>
@@ -1484,7 +1484,7 @@ export function Stock({
                               display: 'block',
                             }}
                           >
-                            {lang === 'ta' ? 'பேட்ச் தேர்வு:' : 'Select Specific Batch (FIFO Queue):'}
+                            {lang === 'ta' ? 'தொகுதி தேர்வு (FIFO):' : 'Select Specific Batch (FIFO Queue):'}
                           </label>
                           <select
                             value={selectedBatchId}
@@ -1682,7 +1682,7 @@ export function Stock({
             <div className="modal-header">
               <h3>
                 {lang === 'ta'
-                  ? `${selectedProduct.ta} - பேட்ச் & நகர்வு வரலாறு`
+                  ? `${selectedProduct.ta} - தொகுதி & நகர்வு வரலாறு`
                   : `${selectedProduct.name} - Batches & History`}
               </h3>
               <button
@@ -1716,7 +1716,7 @@ export function Stock({
                   color: historyTab === 'batches' ? '#fff' : '#475569',
                 }}
               >
-                {lang === 'ta' ? 'செயலில் உள்ள பேட்ச்கள்' : 'Active Batches (FIFO)'} ({activeBatches.length})
+                {lang === 'ta' ? 'செயலில் உள்ள தொகுதிகள்' : 'Active Batches (FIFO)'} ({activeBatches.length})
               </button>
               <button
                 type="button"
@@ -1740,17 +1740,19 @@ export function Stock({
                 {lang === 'ta' ? 'சரக்கு வரலாறு கிடைக்கவில்லை' : 'Could not load stock history.'}
               </p>
             ) : loadingHistory ? (
-              <div style={{ padding: 20, textAlign: 'center', color: '#64748b' }}>Loading history...</div>
+              <div style={{ padding: 20, textAlign: 'center', color: '#64748b' }}>
+                {lang === 'ta' ? 'வரலாறு ஏற்றப்படுகிறது...' : 'Loading history...'}
+              </div>
             ) : historyTab === 'batches' ? (
               <div style={{ maxHeight: 350, overflowY: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>
-                      <th style={{ padding: 8 }}>Batch #</th>
-                      <th style={{ padding: 8 }}>Received Date</th>
-                      <th style={{ padding: 8, textAlign: 'right' }}>Current Qty</th>
-                      <th style={{ padding: 8, textAlign: 'right' }}>Selling Price</th>
-                      {isManagerOrOwner && <th style={{ padding: 8, textAlign: 'right' }}>Buying Cost</th>}
+                      <th style={{ padding: 8 }}>{lang === 'ta' ? 'தொகுதி #' : 'Batch #'}</th>
+                      <th style={{ padding: 8 }}>{lang === 'ta' ? 'பெற்ற தேதி' : 'Received Date'}</th>
+                      <th style={{ padding: 8, textAlign: 'right' }}>{lang === 'ta' ? 'தற்போதைய அளவு' : 'Current Qty'}</th>
+                      <th style={{ padding: 8, textAlign: 'right' }}>{lang === 'ta' ? 'விற்பனை விலை' : 'Selling Price'}</th>
+                      {isManagerOrOwner && <th style={{ padding: 8, textAlign: 'right' }}>{lang === 'ta' ? 'கொள்முதல் விலை' : 'Buying Cost'}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1775,7 +1777,7 @@ export function Stock({
                           colSpan={isManagerOrOwner ? 5 : 4}
                           style={{ padding: 20, textAlign: 'center', color: '#94a3b8' }}
                         >
-                          No active stock batches found.
+                          {lang === 'ta' ? 'செயலில் உள்ள சரக்குத் தொகுதிகள் இல்லை.' : 'No active stock batches found.'}
                         </td>
                       </tr>
                     )}
@@ -1787,11 +1789,11 @@ export function Stock({
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>
-                      <th style={{ padding: 8 }}>Date</th>
-                      <th style={{ padding: 8 }}>Type</th>
-                      <th style={{ padding: 8 }}>Batch #</th>
-                      <th style={{ padding: 8, textAlign: 'right' }}>Change</th>
-                      <th style={{ padding: 8 }}>Staff / Note</th>
+                      <th style={{ padding: 8 }}>{lang === 'ta' ? 'தேதி' : 'Date'}</th>
+                      <th style={{ padding: 8 }}>{lang === 'ta' ? 'வகை' : 'Type'}</th>
+                      <th style={{ padding: 8 }}>{lang === 'ta' ? 'தொகுதி #' : 'Batch #'}</th>
+                      <th style={{ padding: 8, textAlign: 'right' }}>{lang === 'ta' ? 'மாற்றம்' : 'Change'}</th>
+                      <th style={{ padding: 8 }}>{lang === 'ta' ? 'பணியாளர் / குறிப்பு' : 'Staff / Note'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1820,7 +1822,7 @@ export function Stock({
                     {stockMovements.length === 0 && (
                       <tr>
                         <td colSpan={5} style={{ padding: 20, textAlign: 'center', color: '#94a3b8' }}>
-                          No stock movement history found.
+                          {lang === 'ta' ? 'சரக்கு நகர்வு வரலாறு எதுவும் இல்லை.' : 'No stock movement history found.'}
                         </td>
                       </tr>
                     )}

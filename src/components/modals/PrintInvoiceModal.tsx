@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { downloadInvoicePdf } from '../../lib/pdfGenerator';
 import type { CreatedInvoice } from '../../types';
 import type { InvoiceRecord } from '../../shared/types';
-import { formatMoney } from '../../utils/formatters';
+import { formatMoney, buildWhatsAppUrl } from '../../utils/formatters';
 import { Icon } from '../Icon';
 
 function createdToInvoiceRecord(inv: CreatedInvoice): InvoiceRecord {
@@ -514,7 +514,21 @@ export function PrintInvoiceModal({
             <span />
           )}
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <a
+              href={buildWhatsAppUrl(
+                invoice.customer_phone,
+                isTa
+                  ? `பில் எண்: ${invoice.invoice_number}\nவாடிக்கையாளர்: ${customerName}\nமொத்த தொகை: ${formatMoney(total)}\nசெலுத்தியது: ${formatMoney(invoice.applied_to_bill)}\nபுதிய பாக்கி: ${formatMoney(invoice.customer_balance ?? 0)}\nநன்றி!`
+                  : `Invoice: ${invoice.invoice_number}\nCustomer: ${customerName}\nTotal: ${formatMoney(total)}\nPaid: ${formatMoney(invoice.applied_to_bill)}\nBalance: ${formatMoney(invoice.customer_balance ?? 0)}\nThank you!`,
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-modify-large"
+              style={{ background: '#16A34A', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <span>📲 WhatsApp</span>
+            </a>
             <button type="button" className="btn-cancel" onClick={onClose} style={{ padding: '10px 16px' }}>
               {lang === 'ta' ? 'மூடு' : 'Close'}
             </button>

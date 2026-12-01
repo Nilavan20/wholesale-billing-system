@@ -33,3 +33,21 @@ export function formatColomboDateTime(isoOrStr: string | null | undefined): stri
     hour12: true,
   }).format(d);
 }
+
+/**
+ * Normalizes Sri Lankan local phone numbers (e.g. 0771234567 -> 94771234567)
+ * and builds a wa.me deep link with the prefilled message.
+ */
+export function buildWhatsAppUrl(phone: string | undefined | null, message: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  let intl = '';
+  if (digits.length === 10 && digits.startsWith('0')) {
+    intl = `94${digits.slice(1)}`;
+  } else if (digits.length === 9 && digits.startsWith('7')) {
+    intl = `94${digits}`;
+  } else if (digits.length >= 10) {
+    intl = digits;
+  }
+  const base = intl ? `https://wa.me/${intl}` : 'https://wa.me/';
+  return `${base}?text=${encodeURIComponent(message)}`;
+}

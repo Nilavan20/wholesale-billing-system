@@ -412,7 +412,7 @@ export function Payments({
     } catch (err: any) {
       setSelectedInvoice(null);
       showToast(
-        lang === 'ta' ? 'இன்வாய்ஸ் காணப்படவில்லை' : err.message || 'Invoice not found',
+        lang === 'ta' ? 'பில் காணப்படவில்லை' : err.message || 'Invoice not found',
         'error',
       );
     } finally {
@@ -1205,7 +1205,7 @@ export function Payments({
                         type="text"
                         placeholder={
                           lang === 'ta'
-                            ? 'இன்வாய்ஸ் எண் (எ.கா. INV-20261124-0001)'
+                            ? 'பில் எண் (எ.கா. INV-20261124-0001)'
                             : 'Enter Invoice Number (e.g. INV-20261124-0001)'
                         }
                         value={invoiceQuery}

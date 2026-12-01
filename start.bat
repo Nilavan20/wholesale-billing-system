@@ -35,10 +35,16 @@ echo [OK] PostgreSQL service is running.
 :pg_done
 echo.
 
-:: 2. Check Virtual Environment
-echo [2/4] Verifying Python Virtual Environment (.venv)...
-if not exist "%~dp0.venv\Scripts\python.exe" (
-    echo [INFO] Virtual environment .venv not found. Creating one now...
+:: 2. Check Virtual Environment (.venv or venv)
+echo [2/4] Verifying Python Virtual Environment...
+set "VENV_DIR="
+if exist "%~dp0.venv\Scripts\python.exe" (
+    set "VENV_DIR=%~dp0.venv"
+) else if exist "%~dp0venv\Scripts\python.exe" (
+    set "VENV_DIR=%~dp0venv"
+) else (
+    set "VENV_DIR=%~dp0.venv"
+    echo [INFO] Virtual environment not found. Creating .venv now...
     python -m venv .venv
     if errorlevel 1 (
         echo [ERROR] Failed to create virtual environment. Ensure Python is installed.
@@ -46,16 +52,15 @@ if not exist "%~dp0.venv\Scripts\python.exe" (
         exit /b 1
     )
     echo [INFO] Installing required dependencies...
-    "%~dp0.venv\Scripts\python.exe" -m pip install --upgrade pip
-    "%~dp0.venv\Scripts\pip.exe" install -r requirements.txt "psycopg[binary]>=3.2.0" "python-dotenv>=1.0.0" pytest
+    "%VENV_DIR%\Scripts\python.exe" -m pip install --upgrade pip
+    "%VENV_DIR%\Scripts\pip.exe" install -r requirements.txt "psycopg[binary]>=3.2.0" "python-dotenv>=1.0.0" pytest
     if errorlevel 1 (
         echo [ERROR] Failed to install dependencies.
         pause
         exit /b 1
     )
-) else (
-    echo [OK] Python virtual environment ready.
 )
+echo [OK] Python virtual environment ready (%VENV_DIR%).
 echo.
 
 :: 3. Check Configuration File (.env)
@@ -78,7 +83,7 @@ echo [4/4] Starting Application...
 echo =====================================================================
 echo Launching Wholesale Billing System...
 echo =====================================================================
-"%~dp0.venv\Scripts\python.exe" "%~dp0main.py"
+"%VENV_DIR%\Scripts\python.exe" "%~dp0main.py"
 set APP_EXIT_CODE=%ERRORLEVEL%
 
 if not "%APP_EXIT_CODE%"=="0" (

@@ -407,10 +407,10 @@ export function Sale({
           );
 
       const invoice = toInvoice(res.receipt);
-      speak('Invoice saved and stock updated', 'இன்வாய்ஸ் சேமிக்கப்பட்டு சரக்கு குறைக்கப்பட்டது');
+      speak('Invoice saved and stock updated', 'பில் சேமிக்கப்பட்டு சரக்கு புதுப்பிக்கப்பட்டது');
       showToast(
         lang === 'ta'
-          ? `இன்வாய்ஸ் ${invoice.invoice_number} சேமிக்கப்பட்டது!`
+          ? `பில் ${invoice.invoice_number} சேமிக்கப்பட்டது!`
           : `Invoice ${invoice.invoice_number} saved.`,
         'success',
       );
@@ -479,14 +479,96 @@ export function Sale({
       } else {
         setCheckoutError(
           lang === 'ta'
-            ? 'இன்வாய்ஸ் சேமிக்கப்பட்டதா என சோதிக்கவும். மேலே உள்ள "அதே பில்லை மீண்டும் முயற்சி செய்" பொத்தானைப் பயன்படுத்தவும்.'
+            ? 'பில் சேமிக்கப்பட்டதா எனச் சரிபார்க்கவும். மேலே உள்ள "அதே பில்லை மீண்டும் முயற்சி செய்" பொத்தானைப் பயன்படுத்தவும்.'
             : 'Could not confirm the invoice. Use "Retry the same bill" above.',
         );
       }
-      speak('Invoice not confirmed', 'இன்வாய்ஸ் உறுதி செய்யப்படவில்லை');
+      speak('Invoice not confirmed', 'பில் உறுதி செய்யப்படவில்லை');
     } finally {
       checkoutInFlight.current = false;
       setSaving(false);
+    }
+  };
+
+  const [repeatingOrder, setRepeatingOrder] = useState(false);
+
+  const walkInCustomer = customers.find(
+    (c) =>
+      c.name.toLowerCase().includes('walk-in') ||
+      c.name.toLowerCase().includes('walk in') ||
+      c.name.toLowerCase().includes('cash customer'),
+  );
+
+  const handleWalkInQuickStart = () => {
+    if (!walkInCustomer) return;
+    setCustomer(walkInCustomer);
+    setStep(2);
+  };
+
+  const handleRepeatLastOrder = async () => {
+    if (!customer.id || repeatingOrder) return;
+    setRepeatingOrder(true);
+    try {
+      const stmt = await api.get<Array<{ reference_number?: string; entry_type?: string }>>(
+        `/customers/statement/${customer.id}`,
+        token,
+      );
+      const lastInv = (Array.isArray(stmt) ? stmt : []).find(
+        (r) => r.reference_number && String(r.reference_number).startsWith('INV'),
+      );
+      if (!lastInv?.reference_number) {
+        showToast(
+          lang === 'ta'
+            ? 'இந்த வாடிக்கையாளருக்கு முந்தைய பில்கள் இல்லை.'
+            : 'No previous order found for this customer.',
+          'info',
+        );
+        return;
+      }
+      const details = await api.get<Record<string, any>>(
+        `/invoices/details/${encodeURIComponent(lastInv.reference_number)}`,
+        token,
+      );
+      const nextCart: Record<string, number> = {};
+      const nextEditing: Record<string, string> = {};
+      let loadedCount = 0;
+      for (const line of details.items || []) {
+        const typeId = String(line.type_id || line.product_type_id || '');
+        const prod = products.find((p) => getProductKey(p) === typeId && p.price !== null && p.stock > 0);
+        if (prod) {
+          const qty = Math.min(Number(line.quantity || 0), prod.stock);
+          if (qty > 0) {
+            nextCart[typeId] = qty;
+            nextEditing[typeId] = String(qty);
+            loadedCount++;
+          }
+        }
+      }
+      if (loadedCount === 0) {
+        showToast(
+          lang === 'ta'
+            ? 'முந்தைய ஆர்டரின் பொருட்கள் தற்போது கையிருப்பில் இல்லை.'
+            : 'Previous order items are currently out of stock.',
+          'info',
+        );
+        return;
+      }
+      setCart(nextCart);
+      setEditingQty(nextEditing);
+      setStalePriceNotice(null);
+      showToast(
+        lang === 'ta'
+          ? `முந்தைய ஆர்டர் (${lastInv.reference_number}) ஏற்றப்பட்டது.`
+          : `Loaded items from ${lastInv.reference_number}.`,
+        'success',
+      );
+    } catch {
+      showToast(
+        lang === 'ta' ? 'முந்தைய ஆர்டரை ஏற்ற முடியவில்லை.' : 'Could not load last order.',
+        'error',
+      );
+    } finally {
+      setRepeatingOrder(false);
     }
   };
 
@@ -506,6 +588,40 @@ export function Sale({
     pendingSale?.meta && typeof pendingSale.meta.amount === 'number'
       ? pendingSale.meta.amount
       : null;
+
+  const ctrlEnterRef = useRef<() => void>(() => {});
+  ctrlEnterRef.current = () => {
+    if (createdInvoice || showAddCustomerModal) return;
+    if (step === 1 && customer.id) {
+      setStep(2);
+    } else if (step === 2 && subtotal > 0 && !hasMissingCartItems) {
+      setStep(3);
+    } else if (
+      step === 3 &&
+      !saving &&
+      queueReady &&
+      !pendingCheckout &&
+      !invalidCans &&
+      !invalidCash &&
+      !invalidDiscount &&
+      !bankExcessBlocked &&
+      subtotal > 0 &&
+      !hasMissingCartItems
+    ) {
+      saveInvoice();
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === 'Enter') {
+        e.preventDefault();
+        ctrlEnterRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <div className="workflow-page sale-page">
@@ -609,11 +725,23 @@ export function Sale({
                 type="button"
                 className="btn-add-customer-quick"
                 onClick={() => setShowAddCustomerModal(true)}
-                title="Add New Customer"
+                title={lang === 'ta' ? 'புதிய வாடிக்கையாளர்' : 'Add New Customer'}
               >
                 <Icon name="plus" size={14} />
                 <span>{lang === 'ta' ? 'புதியவர்' : '+ New'}</span>
               </button>
+              {walkInCustomer && (
+                <button
+                  type="button"
+                  className="btn-add-customer-quick"
+                  style={{ background: '#0F172A', borderColor: '#0F172A', color: '#FFFFFF' }}
+                  onClick={handleWalkInQuickStart}
+                  title={t('walkInCash')}
+                >
+                  <Icon name="cash" size={14} />
+                  <span>{lang === 'ta' ? 'நேரடி ரொக்கம்' : 'Walk-in'}</span>
+                </button>
+              )}
             </div>
 
             {pendingSwitchCustomer && (
@@ -991,9 +1119,29 @@ export function Sale({
                 <b>{lang === 'ta' && customer.name_ta ? customer.name_ta : customer.name}</b>
                 <small>{customer.phone}</small>
               </div>
-              <span className="live-pill" style={{ marginLeft: 'auto', fontSize: 11 }}>
-                {lang === 'ta' ? `கடன்: ${formatMoney(customer.balance)}` : `Debt: ${formatMoney(customer.balance)}`}
-              </span>
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={handleRepeatLastOrder}
+                  disabled={repeatingOrder}
+                  title={t('repeatLastOrder')}
+                  style={{
+                    padding: '4px 8px',
+                    borderRadius: 6,
+                    border: '1px solid #CBD5E1',
+                    background: '#F8FAFC',
+                    color: '#0284C7',
+                    fontSize: 11,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🔁 {repeatingOrder ? '...' : lang === 'ta' ? 'முந்தைய ஆர்டர்' : 'Repeat'}
+                </button>
+                <span className="live-pill" style={{ fontSize: 11 }}>
+                  {lang === 'ta' ? `கடன்: ${formatMoney(customer.balance)}` : `Debt: ${formatMoney(customer.balance)}`}
+                </span>
+              </div>
             </div>
 
             <div className="cart-items-list inside-scroll">
@@ -1164,7 +1312,7 @@ export function Sale({
                 <b className="tabular-nums">{formatMoney(Math.abs(customer.balance))}</b>
               </div>
               <div className="breakdown-row highlight">
-                <span>{lang === 'ta' ? 'இன்றைய இன்வாய்ஸ்' : "Today's Invoice Total"}</span>
+                <span>{lang === 'ta' ? 'இன்றைய பில் தொகை' : "Today's Invoice Total"}</span>
                 <b className="tabular-nums">{formatMoney(total)}</b>
               </div>
               <div className="breakdown-row total-row">
