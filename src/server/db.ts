@@ -960,3 +960,46 @@ export function seedDisposableTrialScenario(): {
     };
   });
 }
+
+export function createDatabaseBackup(targetPath: string): void {
+  const resolved = path.resolve(targetPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (fs.existsSync(resolved)) {
+    fs.unlinkSync(resolved);
+  }
+  const escaped = resolved.replace(/'/g, "''");
+  db.exec(`VACUUM INTO '${escaped}';`);
+}
+
+export function runDailyAutoBackup(maxBackups = 7): string | null {
+  try {
+    const initialized = db.prepare(`SELECT value FROM app_meta WHERE key = 'initialized'`).get() as
+      | { value: string }
+      | undefined;
+    if (initialized?.value !== 'true') {
+      return null;
+    }
+
+    const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
+    const today = getColomboBusinessDate();
+    const targetFile = path.join(backupsDir, `wholesale-billing-${today}.db`);
+    createDatabaseBackup(targetFile);
+
+    const files = fs
+      .readdirSync(backupsDir)
+      .filter((f) => f.startsWith('wholesale-billing-') && f.endsWith('.db'))
+      .sort()
+      .reverse();
+
+    for (const stale of files.slice(maxBackups)) {
+      try {
+        fs.unlinkSync(path.join(backupsDir, stale));
+      } catch {
+        // ignore stale cleanup error
+      }
+    }
+    return targetFile;
+  } catch {
+    return null;
+  }
+}

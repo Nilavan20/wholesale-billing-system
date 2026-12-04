@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  createDatabaseBackup,
   db,
   generateNextInvoiceNumber,
   getNextBatchNumber,
@@ -3983,6 +3984,38 @@ export function createApiRouter(): express.Router {
       res.json(updated);
     },
   );
+
+  // One-click safe SQLite database backup download (Owner only)
+  router.get('/admin/backup', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const today = getColomboBusinessDate();
+    const filename = `wholesale-billing-${today}.db`;
+    const tmpFile = path.join(os.tmpdir(), `wb-backup-${crypto.randomUUID()}.db`);
+    try {
+      createDatabaseBackup(tmpFile);
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'DATABASE_BACKUP_DOWNLOADED',
+        entityType: 'system',
+        entityId: filename,
+      });
+      res.download(tmpFile, filename, () => {
+        try {
+          if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+        } catch {
+          // ignore cleanup error
+        }
+      });
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore cleanup error
+      }
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create backup' });
+    }
+  });
 
   return router;
 }

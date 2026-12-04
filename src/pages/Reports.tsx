@@ -152,11 +152,48 @@ export function Reports({
   });
   const dateKeys = Object.keys(groupedByDate).sort((a, b) => b.localeCompare(a));
 
+  const exportInvoicesCsv = () => {
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const headers = [
+      'Invoice #',
+      'Date',
+      'Customer',
+      'Payment Method',
+      'Status',
+      'Total (Rs.)',
+      'Paid (Rs.)',
+      'Staff',
+    ];
+    const rows = filteredInvoices.map((inv) => [
+      inv.invoice_number ?? '',
+      inv.business_date_colombo ?? (inv.created_at ? String(inv.created_at).slice(0, 10) : ''),
+      inv.customer_name ?? 'Walk-in Customer',
+      inv.payment_method ?? '',
+      inv.status ?? '',
+      Number(inv.total ?? 0).toFixed(2),
+      Number(inv.amount_paid ?? 0).toFixed(2),
+      inv.staff_name ?? '',
+    ]);
+    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `invoices-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="workflow-page reports-page inside-scroll">
       <div
         className="page-title compact"
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}
       >
         <div>
           <p className="eyebrow">{t('reports')}</p>
@@ -170,6 +207,16 @@ export function Reports({
                 : 'My Invoice History'}
           </h1>
         </div>
+        {filteredInvoices.length > 0 && (
+          <button
+            type="button"
+            className="btn-modify-large"
+            style={{ background: '#0284C7', padding: '8px 14px', fontSize: 13 }}
+            onClick={exportInvoicesCsv}
+          >
+            <span>⬇ {lang === 'ta' ? 'CSV பதிவிறக்கு' : 'Export CSV'}</span>
+          </button>
+        )}
       </div>
 
       {isManagerOrOwner ? (

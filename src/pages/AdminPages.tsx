@@ -492,6 +492,39 @@ export function SettingsPage({
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [savingPin, setSavingPin] = useState(false);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
+
+  const handleDownloadBackup = async () => {
+    if (downloadingBackup) return;
+    setDownloadingBackup(true);
+    try {
+      const res = await fetch('/api/admin/backup', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Backup download failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `wholesale-billing-${today}.db`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(
+        lang === 'ta' ? 'தரவுத்தள காப்புப் பிரதி பதிவிறக்கப்பட்டது.' : 'Database backup downloaded.',
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Backup failed', 'error');
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
 
   const handleChangeOwnPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -659,6 +692,40 @@ export function SettingsPage({
             </button>
           </div>
         </div>
+
+        {/* 3. Owner Database Backup */}
+        {role === 'owner' && (
+          <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
+            <h3 style={{ margin: 0 }}>
+              💾 {lang === 'ta' ? 'தரவுத்தள காப்புப் பிரதி (Backup)' : 'Database Backup'}
+            </h3>
+            <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+              {lang === 'ta'
+                ? 'உங்கள் அனைத்து விற்பனை, சரக்கு மற்றும் வாடிக்கையாளர் கணக்குகளின் பாதுகாப்பான நகலைப் பதிவிறக்கவும். டெஸ்க்டாப் ஆப் தினசரி தானியங்கி நகலையும் data/backups/ கோப்புறையில் சேமிக்கிறது.'
+                : 'Download a safe snapshot of all sales, stock batches, and customer ledgers. The desktop app also saves automatic daily backups in data/backups/.'}
+            </p>
+            <div>
+              <button
+                type="button"
+                className="btn-modify-large"
+                style={{ background: '#0284C7' }}
+                disabled={downloadingBackup}
+                onClick={handleDownloadBackup}
+              >
+                <Icon name="check" size={16} />
+                <span>
+                  {downloadingBackup
+                    ? lang === 'ta'
+                      ? 'தயாராகிறது...'
+                      : 'Preparing backup...'
+                    : lang === 'ta'
+                      ? 'காப்புப் பிரதி பதிவிறக்கு (.db)'
+                      : 'Download Backup (.db)'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

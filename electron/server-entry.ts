@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import { initDatabase } from '../src/server/db.ts';
+import { initDatabase, runDailyAutoBackup } from '../src/server/db.ts';
 import { createApiRouter } from '../src/server/routes.ts';
 
 export interface DesktopServerHandle {
@@ -27,6 +27,7 @@ export async function startDesktopServer(
   }
 
   initDatabase();
+  runDailyAutoBackup(7);
 
   const app = express();
   app.disable('x-powered-by');
