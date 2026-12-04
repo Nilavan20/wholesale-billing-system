@@ -2343,8 +2343,9 @@
 .stock-layout {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 14px;
   overflow: hidden;
   height: 100%;
@@ -2364,7 +2365,9 @@
 .customer-picker-card {
   height: 100%;
   max-height: 100%;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px;
   margin: 0;
   border-radius: 20px;
@@ -2373,6 +2376,8 @@
 .amount-card {
   height: 100%;
   max-height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -4224,10 +4229,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   background: #f8fafc;
   border: 2px solid #cbd5e1;
   border-radius: 14px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   transition: all 0.15s ease;
 }
 .large-cash-box:focus-within {
@@ -4247,13 +4255,14 @@
 }
 .large-cash-box input {
   flex: 1;
+  width: 100%;
   border: none;
   background: transparent;
   outline: none;
   font-size: 24px;
   font-weight: 900;
   color: #0f172a;
-  min-width: 60px;
+  min-width: 0;
 }
 .large-cash-box.mini-box input {
   font-size: 18px;
@@ -4651,10 +4660,16 @@
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.btn-modify-large:hover {
+.btn-modify-large:hover:not(:disabled) {
   background: #1d4ed8;
   transform: translateY(-1px);
   box-shadow: 0 5px 14px rgba(37, 99, 235, 0.38);
+}
+.btn-modify-large:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 .btn-modify-large.active {
   background: #64748b;
@@ -4737,10 +4752,12 @@
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
 input[type="number"] {
   -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 /* PDF Preview Sheet & Toolbar */

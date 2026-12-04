@@ -1047,7 +1047,7 @@ export function Payments({
                   </label>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
                   <div>
                     <small style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#0369a1', marginBottom: 3 }}>
                       {lang === 'ta' ? 'நல்ல காலிகள் (Used)' : 'Used / Good Empties'}

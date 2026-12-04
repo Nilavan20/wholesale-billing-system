@@ -802,19 +802,35 @@ export function Stock({
               {isManagerOrOwner && setupRequests.length > 0 && (
                 <div
                   style={{
-                    marginBottom: 14,
-                    padding: 12,
-                    borderRadius: 12,
-                    background: '#FFFBEB',
-                    border: '1px solid #FCD34D',
+                    marginBottom: 16,
+                    padding: 16,
+                    borderRadius: 14,
+                    background: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    borderLeft: '4px solid #0284C7',
+                    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <b style={{ fontSize: 13.5, color: '#92400E' }}>
-                      📩 {lang === 'ta' ? `பணியாளர் அமைப்பு கோரிக்கைகள் (${setupRequests.length})` : `Pending Staff Setup Requests (${setupRequests.length})`}
-                    </b>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: '#E0F2FE',
+                          color: '#0369A1',
+                          fontSize: 11,
+                          fontWeight: 800,
+                        }}
+                      >
+                        {setupRequests.length}
+                      </span>
+                      <b style={{ fontSize: 14, color: '#0F172A' }}>
+                        {lang === 'ta' ? 'பணியாளர் அமைப்பு கோரிக்கைகள்' : 'Pending Staff Setup Requests'}
+                      </b>
+                    </div>
                   </div>
-                  <div style={{ display: 'grid', gap: 6 }}>
+                  <div style={{ display: 'grid', gap: 8 }}>
                     {setupRequests.map((req) => {
                       const matchingSlot = STARTER_SLOTS.find((s) => s.slotKey === req.slot_key);
                       return (
@@ -824,35 +840,35 @@ export function Stock({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '8px 10px',
-                            background: '#FFFFFF',
-                            borderRadius: 8,
-                            border: '1px solid #FDE68A',
+                            gap: 10,
+                            padding: '10px 12px',
+                            background: '#F8FAFC',
+                            borderRadius: 10,
+                            border: '1px solid #E2E8F0',
                             flexWrap: 'wrap',
                           }}
                         >
                           <div>
-                            <b style={{ fontSize: 13, color: '#0F172A' }}>{req.product_name}</b>
-                            <small style={{ display: 'block', color: '#64748B', fontSize: 11.5 }}>
+                            <b style={{ fontSize: 13.5, color: '#0F172A' }}>{req.product_name}</b>
+                            <small style={{ display: 'block', color: '#64748B', fontSize: 12, marginTop: 1 }}>
                               {lang === 'ta'
-                                ? `கோரியவர்: ${req.requested_by_name} • வகை: ${req.request_type === 'restore' ? 'மீட்டெடுப்பு' : 'அமைப்பு'}`
-                                : `Requested by ${req.requested_by_name} • Action: ${req.request_type}`}
+                                ? `கோரியவர்: ${req.requested_by_name} • ${req.request_type === 'restore' ? 'மீட்டெடுப்பு' : 'புதிய அமைப்பு'}`
+                                : `Requested by ${req.requested_by_name} • ${req.request_type === 'restore' ? 'Restore item' : 'Initial setup'}`}
                             </small>
                           </div>
-                          <div style={{ display: 'flex', gap: 6 }}>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                             {matchingSlot && req.request_type === 'setup' && (
                               <button
                                 type="button"
                                 onClick={() => openSetupForSlot(matchingSlot)}
                                 style={{
-                                  padding: '5px 10px',
-                                  borderRadius: 6,
+                                  padding: '6px 12px',
+                                  borderRadius: 8,
                                   border: 'none',
                                   background: '#0284C7',
                                   color: '#FFFFFF',
-                                  fontSize: 11.5,
-                                  fontWeight: 800,
+                                  fontSize: 12,
+                                  fontWeight: 700,
                                   cursor: 'pointer',
                                 }}
                               >
@@ -863,28 +879,29 @@ export function Stock({
                               type="button"
                               onClick={() => resolveSetupRequest(req.id, 'resolved')}
                               style={{
-                                padding: '5px 10px',
-                                borderRadius: 6,
+                                padding: '6px 10px',
+                                borderRadius: 8,
                                 border: '1px solid #BBF7D0',
                                 background: '#DCFCE7',
                                 color: '#166534',
-                                fontSize: 11.5,
-                                fontWeight: 800,
+                                fontSize: 12,
+                                fontWeight: 700,
                                 cursor: 'pointer',
                               }}
                             >
-                              ✓ {lang === 'ta' ? 'முடிந்தது' : 'Mark Done'}
+                              {lang === 'ta' ? 'முடிந்தது' : 'Mark Done'}
                             </button>
                             <button
                               type="button"
                               onClick={() => resolveSetupRequest(req.id, 'dismissed')}
+                              title={lang === 'ta' ? 'நிராகரி' : 'Dismiss'}
                               style={{
-                                padding: '5px 8px',
-                                borderRadius: 6,
+                                padding: '6px 9px',
+                                borderRadius: 8,
                                 border: '1px solid #E2E8F0',
-                                background: '#F8FAFC',
+                                background: '#FFFFFF',
                                 color: '#64748B',
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: 700,
                                 cursor: 'pointer',
                               }}
@@ -906,7 +923,7 @@ export function Stock({
               {/* Six canonical starter cards in exact order */}
               <div
                 className="product-grid compact"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}
               >
                 {resolvedSlots.map((slotRes) => {
                   const slotDef = slotRes.definition;
@@ -1244,7 +1261,7 @@ export function Stock({
                   {showOtherProducts && (
                     <div
                       className="product-grid compact"
-                      style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginTop: 10 }}
+                      style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 10 }}
                     >
                       {otherProducts.map((p) => {
                         const isSelected = selectedProduct?.type_id === p.type_id;
@@ -1297,7 +1314,10 @@ export function Stock({
         </div>
 
         {/* Right Column: Stock Management Details Panel */}
-        <div className="workflow-card quantity-card inside-scroll">
+        <div
+          className="workflow-card quantity-card inside-scroll"
+          style={{ justifyContent: 'flex-start', overflowY: 'auto', overflowX: 'hidden', minWidth: 0 }}
+        >
           {selectedProduct ? (
             <>
               <div
@@ -1371,7 +1391,7 @@ export function Stock({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
                     type="button"
                     className="btn-modify-large"
@@ -1443,7 +1463,7 @@ export function Stock({
                         : 'Physical Empties in Shop (Non-sellable)'}
                     </b>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
                     <div style={{ background: '#fff', padding: '8px 10px', borderRadius: 8, border: '1px solid #e0f2fe' }}>
                       <small style={{ color: '#64748b', fontWeight: 700, display: 'block' }}>
                         {lang === 'ta' ? 'பயன்படுத்திய காலிகள்' : 'Used Empties'}
@@ -1557,7 +1577,17 @@ export function Stock({
                 </div>
               ) : (
                 <>
-                  <div className="receive-form-panel" style={{ marginTop: 14 }}>
+                  <div
+                    className="receive-form-panel"
+                    style={{
+                      marginTop: 14,
+                      background: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 14,
+                      padding: 16,
+                      minWidth: 0,
+                    }}
+                  >
                     <div className="form-group">
                       <label className="box-label" style={{ fontWeight: 700 }}>
                         {lang === 'ta' ? 'சேர்க்க வேண்டிய எண்ணிக்கை:' : 'Add Stock Quantity (Count):'}
@@ -1581,8 +1611,8 @@ export function Stock({
                       >
                         <span>{lang === 'ta' ? 'விற்பனை விலை (Rs.):' : 'Selling Price / Rate (Rs.):'}</span>
                       </label>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <div className="large-cash-box" style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'stretch' }}>
+                        <div className="large-cash-box" style={{ flex: '1 1 160px', minWidth: 0 }}>
                           <span className="cash-box-prefix">Rs.</span>
                           <input
                             type="number"
@@ -1602,7 +1632,14 @@ export function Stock({
                         <button
                           type="button"
                           className="btn-modify-large"
-                          style={{ height: 48, padding: '0 16px', borderRadius: 8, whiteSpace: 'nowrap' }}
+                          style={{
+                            minHeight: 48,
+                            padding: '0 16px',
+                            borderRadius: 12,
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0,
+                            background: '#0284C7',
+                          }}
                           onClick={handleUpdatePrice}
                           disabled={
                             saving ||
@@ -1749,7 +1786,7 @@ export function Stock({
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           {(['damaged', 'expired', 'adjustment'] as const).map((r) => (
                             <button
                               key={r}

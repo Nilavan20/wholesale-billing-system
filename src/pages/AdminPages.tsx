@@ -87,7 +87,7 @@ export function StaffPage({ token }: { token: string }) {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: 16, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: 16, alignItems: 'start' }}>
         <form className="workflow-card" onSubmit={handleCreate} style={{ display: 'grid', gap: 12 }}>
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
             {lang === 'ta' ? 'புதிய பணியாளர் சேர்க்க' : 'Add Staff Account'}

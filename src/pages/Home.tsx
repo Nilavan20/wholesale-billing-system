@@ -536,13 +536,13 @@ export function Home({
 
           {/* Pending Staff Setup Requests (Manager / Owner) */}
           {isManagerOrOwner && setupRequests.length > 0 && (
-            <div className="pro-card" style={{ borderColor: '#FCD34D', background: '#FFFBEB' }}>
-              <div className="pro-card-header" style={{ borderBottomColor: '#FDE68A' }}>
+            <div className="pro-card" style={{ borderLeft: '4px solid #0284C7' }}>
+              <div className="pro-card-header">
                 <div>
-                  <h2 className="pro-card-title" style={{ color: '#92400E' }}>
-                    📩 {isTa ? `பணியாளர் கோரிக்கைகள் (${setupRequests.length})` : `Staff Setup Requests (${setupRequests.length})`}
+                  <h2 className="pro-card-title">
+                    {isTa ? `பணியாளர் கோரிக்கைகள் (${setupRequests.length})` : `Staff Setup Requests (${setupRequests.length})`}
                   </h2>
-                  <p className="pro-card-subtitle" style={{ color: '#B45309' }}>
+                  <p className="pro-card-subtitle">
                     {isTa ? 'அமைக்க அல்லது மீட்கக் கோரப்பட்ட பொருட்கள்' : 'Products requested by cashiers'}
                   </p>
                 </div>
@@ -556,7 +556,7 @@ export function Home({
               </div>
               <div className="pro-stock-alert-list">
                 {setupRequests.slice(0, 4).map((req) => (
-                  <div key={req.id} className="pro-stock-alert-item" style={{ background: '#FFFFFF' }}>
+                  <div key={req.id} className="pro-stock-alert-item">
                     <div className="pro-stock-alert-info">
                       <b className="pro-stock-name">{req.product_name}</b>
                       <span className="pro-stock-sku">
@@ -568,7 +568,7 @@ export function Home({
                       className="pro-btn-restock"
                       onClick={() => setScreen('stock')}
                     >
-                      {isTa ? 'சரிபார்' : 'Open'}
+                      {isTa ? 'அமைக்கவும்' : 'Review'}
                     </button>
                   </div>
                 ))}
