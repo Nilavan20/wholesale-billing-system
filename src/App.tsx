@@ -54,6 +54,9 @@ function PinLockOverlay({
   };
 
   useEffect(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     focusPinInput();
   }, []);
 
@@ -64,18 +67,22 @@ function PinLockOverlay({
         return;
       }
       if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
         setError('');
         setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
         focusPinInput();
       } else if (e.key === 'Backspace') {
+        e.preventDefault();
         setError('');
         setPin((prev) => prev.slice(0, -1));
         focusPinInput();
       } else if (e.key === 'Escape') {
+        e.preventDefault();
         setError('');
         setPin('');
         focusPinInput();
       } else if (e.key === 'Enter') {
+        e.preventDefault();
         if (pin.length >= 4 && !checking) {
           verify();
         }

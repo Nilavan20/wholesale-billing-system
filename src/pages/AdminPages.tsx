@@ -631,6 +631,7 @@ export function SettingsPage({
                 onChange={(e) => {
                   const next = Number(e.target.value);
                   onLockMinutesChange(next);
+                  e.currentTarget.blur();
                   showToast(
                     lang === 'ta' ? 'பூட்டு நேரம் புதுப்பிக்கப்பட்டது.' : 'Auto-lock preference saved.',
                     'success',
