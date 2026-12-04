@@ -493,6 +493,22 @@ export function SettingsPage({
   const [confirmPin, setConfirmPin] = useState('');
   const [savingPin, setSavingPin] = useState(false);
   const [downloadingBackup, setDownloadingBackup] = useState(false);
+  const [defaultPrintFormat, setDefaultPrintFormat] = useState<'thermal' | 'a4'>(() => {
+    try {
+      return localStorage.getItem('wb_print_format') === 'a4' ? 'a4' : 'thermal';
+    } catch {
+      return 'thermal';
+    }
+  });
+  const [defaultPrintLang, setDefaultPrintLang] = useState<'auto' | 'en' | 'ta'>(() => {
+    try {
+      const saved = localStorage.getItem('wb_print_lang');
+      if (saved === 'en' || saved === 'ta') return saved;
+    } catch {
+      // ignore
+    }
+    return 'auto';
+  });
 
   const handleDownloadBackup = async () => {
     if (downloadingBackup) return;
@@ -693,7 +709,70 @@ export function SettingsPage({
           </div>
         </div>
 
-        {/* 3. Owner Database Backup */}
+        {/* 3. Printer & Invoice Defaults */}
+        <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
+          <h3 style={{ margin: 0 }}>
+            🖨️ {lang === 'ta' ? 'அச்சுப்பொறி & பில் அமைப்புகள்' : 'Printer & Invoice Defaults'}
+          </h3>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+            {lang === 'ta'
+              ? 'புதிய பில்களை அச்சிடும் போது இயல்பாகப் பயன்படுத்தப்படும் காகித அளவு மற்றும் மொழியைத் தேர்ந்தெடுக்கவும்.'
+              : 'Choose the default receipt paper size and invoice language used when printing new bills.'}
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+              <span>{lang === 'ta' ? 'இயல்புநிலை காகித அளவு' : 'Default Receipt Format'}</span>
+              <select
+                value={defaultPrintFormat}
+                onChange={(e) => {
+                  const next = e.target.value === 'a4' ? 'a4' : 'thermal';
+                  setDefaultPrintFormat(next);
+                  try {
+                    localStorage.setItem('wb_print_format', next);
+                  } catch {
+                    // ignore
+                  }
+                  e.currentTarget.blur();
+                  showToast(lang === 'ta' ? 'அச்சு வடிவம் சேமிக்கப்பட்டது.' : 'Printer format saved.', 'success');
+                }}
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
+              >
+                <option value="thermal">{lang === 'ta' ? '80mm தெர்மல் ரசீது' : '80mm Thermal POS'}</option>
+                <option value="a4">{lang === 'ta' ? 'A4 முழுப் பில்' : 'A4 Full Invoice'}</option>
+              </select>
+            </label>
+
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+              <span>{lang === 'ta' ? 'இயல்புநிலை பில் மொழி' : 'Default Invoice Language'}</span>
+              <select
+                value={defaultPrintLang}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const next: 'auto' | 'en' | 'ta' = val === 'en' || val === 'ta' ? val : 'auto';
+                  setDefaultPrintLang(next);
+                  try {
+                    if (next === 'auto') {
+                      localStorage.removeItem('wb_print_lang');
+                    } else {
+                      localStorage.setItem('wb_print_lang', next);
+                    }
+                  } catch {
+                    // ignore
+                  }
+                  e.currentTarget.blur();
+                  showToast(lang === 'ta' ? 'பில் மொழி சேமிக்கப்பட்டது.' : 'Invoice language saved.', 'success');
+                }}
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
+              >
+                <option value="auto">{lang === 'ta' ? 'ஆப் மொழியைப் பின்பற்று' : 'Follow App Language'}</option>
+                <option value="en">English</option>
+                <option value="ta">தமிழ் (Tamil)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {/* 4. Owner Database Backup */}
         {role === 'owner' && (
           <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
             <h3 style={{ margin: 0 }}>

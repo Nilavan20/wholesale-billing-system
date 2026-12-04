@@ -63,6 +63,7 @@ export function Sale({
   const [heldTypes, setHeldTypes] = useState<NonNullable<Customer['container_types']>>([]);
   const [cansReturning, setCansReturning] = useState<string>('');
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
+  const customerSearchRef = useRef<HTMLInputElement>(null);
   const [createdInvoice, setCreatedInvoice] = useState<CreatedInvoice | null>(null);
   const checkoutInFlight = useRef(false);
   const [customerError, setCustomerError] = useState(false);
@@ -660,6 +661,10 @@ export function Sale({
       if (e.ctrlKey && e.key === 'Enter') {
         e.preventDefault();
         ctrlEnterRef.current();
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        setStep(1);
+        requestAnimationFrame(() => customerSearchRef.current?.focus());
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -753,6 +758,7 @@ export function Sale({
               <label className="customer-search-box">
                 <Icon name="search" size={20} />
                 <input
+                  ref={customerSearchRef}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('findCustomer')}
@@ -1925,7 +1931,6 @@ export function Sale({
       {createdInvoice && (
         <PrintInvoiceModal
           invoice={createdInvoice}
-          initialFormat="thermal"
           onClose={() => {
             setCreatedInvoice(null);
             setStep(1);

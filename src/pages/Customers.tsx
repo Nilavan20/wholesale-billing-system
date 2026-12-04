@@ -196,6 +196,33 @@ export function Customers({
     }
   };
 
+  const exportCustomerStatementCsv = () => {
+    if (!selected?.id || statementRows.length === 0) return;
+    const esc = (v: unknown) => {
+      const s = String(v ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const headers = ['Date', 'Type', 'Reference / Details', 'Amount (Rs.)', 'Running Balance (Rs.)'];
+    const rows = statementRows.map((row) => [
+      row.transaction_date ? String(row.transaction_date).split('T')[0] : '',
+      row.entry_type ?? '',
+      row.reference_number || row.description || '',
+      Number(row.amount ?? 0).toFixed(2),
+      Number(row.running_balance ?? 0).toFixed(2),
+    ]);
+    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = (selected.name || 'customer').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    a.download = `statement-${safeName}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="workflow-page customers-page">
       <div
@@ -519,6 +546,16 @@ export function Customers({
                       >
                         <span>📲 {t('shareWhatsApp')}</span>
                       </a>
+                      {statementRows.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn-modify-large"
+                          onClick={exportCustomerStatementCsv}
+                          style={{ padding: '6px 12px', fontSize: 13, background: '#0284C7' }}
+                        >
+                          <span>⬇ {lang === 'ta' ? 'அறிக்கை CSV' : 'Statement CSV'}</span>
+                        </button>
+                      )}
                       {isManagerOrOwner ? (
                         <>
                           <button

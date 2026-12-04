@@ -20,6 +20,10 @@ Bilingual (**English / தமிழ்**) guide for day-to-day shop operations.
 
 ## 2. Cashier / Billing (`Sale`)
 
+- **Keyboard Shortcuts:**
+  - Press `F2` anytime on the Billing screen to jump to customer search.
+  - Press `Ctrl+Enter` on Step 3 to confirm and save the bill immediately.
+  - Press `Ctrl+L` anytime to lock the terminal.
 - **Walk-in Customers:** Click **Walk-in Customer** to bill cash/bank sales immediately without creating a customer profile.
 - **Regular Customers:** Search or select a customer, or click **+ New Customer** to register one.
 - **Quick Order Actions:**
@@ -59,4 +63,7 @@ Bilingual (**English / தமிழ்**) guide for day-to-day shop operations.
 - **Staff & PINs:** Create staff accounts, deactivate/reactivate staff, or reset forgotten/locked PINs.
 - **Shop Details:** Update shop name (English & Tamil), address, and phone shown on printed invoices.
 - **Reports:** Review sales, collections, credit balances, and gross profit.
-- **Audit Log:** View immutable records of billing, stock changes, price edits, and PIN resets.
+- **Printer & Invoice Defaults:** In **Settings**, choose your default receipt paper size (**80mm Thermal POS** or **A4 Full Invoice**) and default invoice language (**Follow App Language**, **English**, or **Tamil**).
+- **Database Backup:** Owners can click **Download Backup (.db)** in **Settings** anytime. The desktop app also saves automatic daily backups in `data/backups/` (or `%APPDATA%\Water Business Manager\backups\` in the installed Windows app), keeping the latest 7 daily copies.
+- **Customer Statement CSV:** On the **Customers** page, click **Statement CSV** to export a customer's running ledger for Excel.
+- **19 L Can Circulation:** Click **Manage →** or any plant count on the Dashboard **19 L Can Circulation** card to jump straight to the 19 L stock & empties panel, or click **At Customers** to view customer-wise held cans.
