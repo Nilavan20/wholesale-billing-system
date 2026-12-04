@@ -487,7 +487,7 @@ export function Customers({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ fontSize: 13, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Icon name="phone" size={14} />
-                        <strong>{selected.phone || 'No phone added'}</strong>
+                        <strong>{selected.phone || (lang === 'ta' ? 'தொலைபேசி எண் இல்லை' : 'No phone added')}</strong>
                       </span>
                       {selected.address && (
                         <span style={{ fontSize: 12, color: '#64748b' }}>{selected.address}</span>

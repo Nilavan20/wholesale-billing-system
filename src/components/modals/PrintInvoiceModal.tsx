@@ -170,7 +170,7 @@ export function PrintInvoiceModal({
                     borderRadius: 6,
                   }}
                 >
-                  CANCELED
+                  {isTa ? 'ரத்து' : 'CANCELED'}
                 </span>
               )}
             </h3>

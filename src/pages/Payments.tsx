@@ -1273,7 +1273,7 @@ export function Payments({
                               min="1"
                               value={returnQty}
                               onChange={(e) => setReturnQty(e.target.value)}
-                              placeholder="Qty"
+                              placeholder={lang === 'ta' ? 'அளவு' : 'Qty'}
                               style={{ width: 90, padding: '8px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
                             />
                             <input
@@ -1453,7 +1453,7 @@ export function Payments({
                         type="number"
                         value={correctedAmount}
                         onChange={(e) => setCorrectedAmount(e.target.value)}
-                        placeholder="e.g. 2000"
+                        placeholder={lang === 'ta' ? 'எ.கா. 2000' : 'e.g. 2000'}
                         autoFocus
                       />
                     </div>

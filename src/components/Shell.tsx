@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import type { IconName, Role, Screen } from '../types';
 import { Icon } from './Icon';
@@ -31,6 +31,34 @@ export function Shell({
   const { t, lang, voice, setVoice } = useApp();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [serverOnline, setServerOnline] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const checkHealth = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (active) setServerOnline(false);
+        return;
+      }
+      fetch('/api/health')
+        .then((r) => {
+          if (active) setServerOnline(r.ok);
+        })
+        .catch(() => {
+          if (active) setServerOnline(false);
+        });
+    };
+    checkHealth();
+    const timer = window.setInterval(checkHealth, 30000);
+    window.addEventListener('online', checkHealth);
+    window.addEventListener('offline', checkHealth);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', checkHealth);
+      window.removeEventListener('offline', checkHealth);
+    };
+  }, []);
 
   const navigateAndCloseMobile = (next: Screen) => {
     setScreen(next);
@@ -140,8 +168,11 @@ export function Shell({
           </div>
 
           <div className="wbm-db-status">
-            <span className="wbm-status-dot" />
-            <span>{t('localDbOnline')}</span>
+            <span
+              className="wbm-status-dot"
+              style={serverOnline ? undefined : { background: '#EF4444', boxShadow: '0 0 6px #EF4444' }}
+            />
+            <span>{serverOnline ? t('localDbOnline') : t('localDbOffline')}</span>
           </div>
           <div className="wbm-app-version">
             {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர் v1.0.0' : 'Water Business Manager v1.0.0'}

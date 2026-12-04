@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   db,
@@ -565,7 +568,8 @@ export function createApiRouter(): express.Router {
       typeof staffRow.locked_until_ms === 'number' ? staffRow.locked_until_ms : null;
 
     const trialShop = isTrialModeActive();
-    if (!trialShop && lockedUntil !== null && lockedUntil > nowMs) {
+    const bypassDemoLockout = trialShop && ['STF-OWN', 'STF-MGR', 'STF-EMP'].includes(staffId);
+    if (!bypassDemoLockout && lockedUntil !== null && lockedUntil > nowMs) {
       writeAuditLog({
         actorId: staffId,
         actorName: String(staffRow.name),
@@ -590,7 +594,7 @@ export function createApiRouter(): express.Router {
       const lockExpired = lockedUntil !== null && lockedUntil <= nowMs;
       const baseAttempts = lockExpired ? 0 : Number(staffRow.failed_attempts ?? 0);
       const nextAttempts = baseAttempts + 1;
-      const shouldLock = !trialShop && nextAttempts >= MAX_FAILED_ATTEMPTS;
+      const shouldLock = !bypassDemoLockout && nextAttempts >= MAX_FAILED_ATTEMPTS;
       const newLockedUntil = shouldLock ? nowMs + LOCKOUT_MS : null;
 
       withTransaction(() => {
@@ -3782,6 +3786,38 @@ export function createApiRouter(): express.Router {
       .prepare(`SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?`)
       .all(limit) as Array<Record<string, unknown>>;
     res.json(rows.map(mapAuditRow));
+  });
+
+  router.get('/backup/download', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const today = getColomboBusinessDate();
+    const tmpFile = path.join(os.tmpdir(), `wbm-backup-${crypto.randomUUID()}.db`);
+    try {
+      const escaped = tmpFile.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escaped}'`);
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'DB_BACKUP_DOWNLOADED',
+        entityType: 'system',
+        entityId: 'database',
+        after: { filename: `wholesale-billing-backup-${today}.db` },
+      });
+      res.download(tmpFile, `wholesale-billing-backup-${today}.db`, () => {
+        try {
+          if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+        } catch {
+          // ignore cleanup failure
+        }
+      });
+    } catch (err: any) {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore
+      }
+      res.status(500).json({ error: err?.message || 'Failed to create database backup.' });
+    }
   });
 
   return router;

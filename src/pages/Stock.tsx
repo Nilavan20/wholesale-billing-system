@@ -1515,7 +1515,7 @@ export function Stock({
                               max={selectedProduct.stock}
                               value={reduceQty}
                               onChange={(e) => setReduceQty(e.target.value)}
-                              placeholder="Qty to reduce"
+                              placeholder={lang === 'ta' ? 'குறைக்க வேண்டிய அளவு' : 'Qty to reduce'}
                             />
                           </div>
                         </div>

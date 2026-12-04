@@ -832,7 +832,7 @@ export function Sale({
                       {lang === 'ta' && customer.name_ta ? customer.name_ta : customer.name}
                     </h2>
                     <p style={{ margin: '2px 0 0 0', color: '#64748b', fontSize: 13 }}>
-                      <Icon name="phone" size={12} /> {customer.phone || 'No phone added'}
+                      <Icon name="phone" size={12} /> {customer.phone || (lang === 'ta' ? 'தொலைபேசி எண் இல்லை' : 'No phone added')}
                       {customer.address ? ` • ${customer.address}` : ''}
                     </p>
                   </div>
@@ -1232,7 +1232,7 @@ export function Sale({
                   {lang === 'ta' && customer.name_ta ? customer.name_ta : customer.name}
                 </b>
                 <small style={{ display: 'block', color: '#64748b' }}>
-                  {customer.phone || 'No phone added'} {customer.address ? `• ${customer.address}` : ''}
+                  {customer.phone || (lang === 'ta' ? 'தொலைபேசி எண் இல்லை' : 'No phone added')} {customer.address ? `• ${customer.address}` : ''}
                 </small>
               </div>
             </div>

@@ -410,7 +410,7 @@ export function Login({
                   <input
                     value={ownerName}
                     onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder="e.g. Suresh Nathan"
+                    placeholder={lang === 'ta' ? 'எ.கா. சுரேஷ் நாதன்' : 'e.g. Suresh Nathan'}
                     style={{
                       padding: '11px 14px',
                       borderRadius: 10,
@@ -426,7 +426,7 @@ export function Login({
                   <input
                     value={shopNameEn}
                     onChange={(e) => setShopNameEn(e.target.value)}
-                    placeholder="e.g. Pure Life Water Wholesale"
+                    placeholder={lang === 'ta' ? 'எ.கா. Pure Life Water Wholesale' : 'e.g. Pure Life Water Wholesale'}
                     style={{
                       padding: '11px 14px',
                       borderRadius: 10,
@@ -462,7 +462,7 @@ export function Login({
                       inputMode="numeric"
                       value={setupPinConfirm}
                       onChange={(e) => setSetupPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                      placeholder="Repeat PIN"
+                      placeholder={lang === 'ta' ? 'PIN மீண்டும் உள்ளிடுக' : 'Repeat PIN'}
                       style={{
                         padding: '11px 14px',
                         borderRadius: 10,
@@ -634,9 +634,9 @@ export function Login({
                 </span>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {[
-                    { role: 'owner', pin: '1234', label: 'Owner: 1234' },
-                    { role: 'manager', pin: '2345', label: 'Mgr: 2345' },
-                    { role: 'employee', pin: '3456', label: 'Staff: 3456' },
+                    { role: 'owner', pin: '1234', labelEn: 'Owner: 1234', labelTa: 'உரிமையாளர்: 1234' },
+                    { role: 'manager', pin: '2345', labelEn: 'Mgr: 2345', labelTa: 'மேலாளர்: 2345' },
+                    { role: 'employee', pin: '3456', labelEn: 'Staff: 3456', labelTa: 'பணியாளர்: 3456' },
                   ].map((demo) => (
                     <button
                       key={demo.role}
@@ -661,7 +661,7 @@ export function Login({
                         cursor: 'pointer',
                       }}
                     >
-                      {demo.label}
+                      {lang === 'ta' ? demo.labelTa : demo.labelEn}
                     </button>
                   ))}
                 </div>

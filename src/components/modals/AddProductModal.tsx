@@ -166,7 +166,7 @@ export function AddProductModal({
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. 1.5 L Water"
+                placeholder={lang === 'ta' ? 'எ.கா. 1.5 L குடிநீர்' : 'e.g. 1.5 L Water'}
                 autoFocus={!preset}
                 style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
               />
@@ -188,7 +188,7 @@ export function AddProductModal({
               <input
                 value={sku}
                 onChange={(e) => setSku(e.target.value)}
-                placeholder="e.g. SKU-1.5L"
+                placeholder={lang === 'ta' ? 'எ.கா. SKU-1.5L' : 'e.g. SKU-1.5L'}
                 style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
               />
             </label>
