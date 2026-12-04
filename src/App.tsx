@@ -12,9 +12,9 @@ import { Stock } from './pages/Stock';
 import { Payments } from './pages/Payments';
 import { Customers } from './pages/Customers';
 import { Reports } from './pages/Reports';
-import { AuditLogPage, ShopDetailsPage, StaffPage } from './pages/AdminPages';
+import { AuditLogPage, SettingsPage, ShopDetailsPage, StaffPage } from './pages/AdminPages';
 
-const INACTIVITY_LOCK_MS = 10 * 60 * 1000; // 10 minutes
+const DEFAULT_LOCK_MINUTES = 10;
 
 interface SessionState {
   token: string;
@@ -208,7 +208,28 @@ function AuthenticatedApp({
   const [screen, setScreenState] = useState<Screen>('home');
   const [locked, setLocked] = useState(false);
   const [shop, setShop] = useState<ShopDetailsConfig | null>(null);
+  const [lockMinutes, setLockMinutes] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('wb_lock_minutes');
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_LOCK_MINUTES;
+  });
   const idleTimerRef = useRef<number | null>(null);
+
+  const handleLockMinutesChange = useCallback((minutes: number) => {
+    setLockMinutes(minutes);
+    try {
+      localStorage.setItem('wb_lock_minutes', String(minutes));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     hydratePendingOperations(session.id);
@@ -220,10 +241,11 @@ function AuthenticatedApp({
 
   const resetIdleTimer = useCallback(() => {
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+    if (lockMinutes <= 0) return;
     idleTimerRef.current = window.setTimeout(() => {
       setLocked(true);
-    }, INACTIVITY_LOCK_MS);
-  }, []);
+    }, lockMinutes * 60 * 1000);
+  }, [lockMinutes]);
 
   useEffect(() => {
     resetIdleTimer();
@@ -248,10 +270,16 @@ function AuthenticatedApp({
     [session.role],
   );
 
-  // Global Alt+1..4 keyboard shortcuts for fast terminal navigation
+  // Global Alt+1..4 navigation & Ctrl+L instant lock shortcuts
   useEffect(() => {
     const onShortcut = (e: KeyboardEvent) => {
-      if (locked || !e.altKey || e.ctrlKey || e.metaKey) return;
+      if (locked) return;
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setLocked(true);
+        return;
+      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === '1') {
         e.preventDefault();
         setScreen('sale');
@@ -308,6 +336,15 @@ function AuthenticatedApp({
           <ShopDetailsPage token={session.token} onShopUpdated={setShop} />
         ) : screen === 'audit' && session.role === 'owner' ? (
           <AuditLogPage token={session.token} />
+        ) : screen === 'settings' ? (
+          <SettingsPage
+            token={session.token}
+            role={session.role}
+            staffName={session.name}
+            lockMinutes={lockMinutes}
+            onLockMinutesChange={handleLockMinutesChange}
+            onLockNow={() => setLocked(true)}
+          />
         ) : (
           <Home setScreen={setScreen} token={session.token} role={session.role} />
         )}

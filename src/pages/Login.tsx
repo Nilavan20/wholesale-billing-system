@@ -374,7 +374,7 @@ export function Login({
                   <ul style={{ margin: '6px 0 0 18px', padding: 0, color: '#15803D', fontSize: 13, lineHeight: 1.6 }}>
                     <li>{lang === 'ta' ? '500ml, 1L, 1.5L, 5L & 19L கேன் பொருட்கள்' : '500ml, 1L, 1.5L, 5L & 19L Bottled Water'}</li>
                     <li>{lang === 'ta' ? 'மாதிரி வாடிக்கையாளர்கள் மற்றும் இருப்பு நிலவரங்கள்' : 'Sample wholesale customer accounts & stock'}</li>
-                    <li>{lang === 'ta' ? '3 பணியாளர் கணக்குகள் (Owner: 1234, Manager: 2345, Staff: 3456)' : '3 Staff Roles (Owner: 1234, Manager: 2345, Staff: 3456)'}</li>
+                    <li>{lang === 'ta' ? '3 பணியாளர் கணக்குகள் (உரிமையாளர், மேலாளர், பணியாளர்)' : '3 Staff Roles (Owner, Manager, Cashier)'}</li>
                   </ul>
                 </div>
 
@@ -613,60 +613,6 @@ export function Login({
                 );
               })}
             </div>
-
-            {/* Quick Demo Credentials Helpers (If in Trial Mode) */}
-            {status.trialMode && (
-              <div
-                style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 12,
-                  padding: '10px 14px',
-                  marginBottom: 18,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
-              >
-                <span style={{ fontSize: 12, color: '#64748B', fontWeight: 700 }}>
-                  💡 {lang === 'ta' ? 'மாதிரி PIN:' : 'Demo PIN:'}
-                </span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {[
-                    { role: 'owner', pin: '1234', labelEn: 'Owner: 1234', labelTa: 'உரிமையாளர்: 1234' },
-                    { role: 'manager', pin: '2345', labelEn: 'Mgr: 2345', labelTa: 'மேலாளர்: 2345' },
-                    { role: 'employee', pin: '3456', labelEn: 'Staff: 3456', labelTa: 'பணியாளர்: 3456' },
-                  ].map((demo) => (
-                    <button
-                      key={demo.role}
-                      type="button"
-                      onClick={() => {
-                        const target = activeStaffList.find((s) => s.role === demo.role);
-                        if (target) {
-                          setSelectedStaff(target);
-                          setPin(demo.pin);
-                          setError('');
-                          submitPinLogin(demo.pin, target);
-                        }
-                      }}
-                      style={{
-                        padding: '4px 8px',
-                        background: '#FFFFFF',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        color: '#0284C7',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {lang === 'ta' ? demo.labelTa : demo.labelEn}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* PIN Display Input */}
             <div style={{ marginBottom: 16 }}>

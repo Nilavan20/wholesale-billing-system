@@ -97,7 +97,7 @@ export function StaffPage({ token }: { token: string }) {
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={lang === 'ta' ? 'எ.கா. கார்த்திக்' : 'e.g. Karthik'}
+              placeholder={lang === 'ta' ? 'எ.கா. Karthik' : 'e.g. Karthik'}
               style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
             />
           </label>
@@ -106,7 +106,7 @@ export function StaffPage({ token }: { token: string }) {
             <input
               value={nameTa}
               onChange={(e) => setNameTa(e.target.value)}
-              placeholder="எ.கா. கார்த்திக்"
+              placeholder={lang === 'ta' ? 'எ.கா. கார்த்திக்' : 'e.g. Karthik (Tamil)'}
               style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
             />
           </label>
@@ -114,9 +114,9 @@ export function StaffPage({ token }: { token: string }) {
             <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
               <span>{lang === 'ta' ? 'பதவி' : 'Role'}</span>
               <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="employee">{lang === 'ta' ? 'பணியாளர் (Employee)' : 'Employee'}</option>
-                <option value="manager">{lang === 'ta' ? 'மேலாளர் (Manager)' : 'Manager'}</option>
-                <option value="owner">{lang === 'ta' ? 'உரிமையாளர் (Owner)' : 'Owner'}</option>
+                <option value="employee">{lang === 'ta' ? 'காசாளர் / பணியாளர்' : 'Cashier / Staff'}</option>
+                <option value="manager">{lang === 'ta' ? 'மேலாளர்' : 'Manager'}</option>
+                <option value="owner">{lang === 'ta' ? 'உரிமையாளர்' : 'Owner'}</option>
               </select>
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
@@ -303,7 +303,7 @@ export function ShopDetailsPage({
             />
           </label>
           <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-            <span>கடை பெயர் (தமிழ்)</span>
+            <span>{lang === 'ta' ? 'கடை பெயர் (தமிழ்)' : 'Shop Name (Tamil)'}</span>
             <input
               value={form.name_ta}
               onChange={(e) => setForm({ ...form, name_ta: e.target.value })}
@@ -314,7 +314,7 @@ export function ShopDetailsPage({
 
         <div className="form-row-2">
           <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-            <span>Address (English)</span>
+            <span>{lang === 'ta' ? 'முகவரி (English)' : 'Address (English)'}</span>
             <input
               value={form.address_en}
               onChange={(e) => setForm({ ...form, address_en: e.target.value })}
@@ -322,7 +322,7 @@ export function ShopDetailsPage({
             />
           </label>
           <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-            <span>முகவரி (தமிழ்)</span>
+            <span>{lang === 'ta' ? 'முகவரி (தமிழ்)' : 'Address (Tamil)'}</span>
             <input
               value={form.address_ta}
               onChange={(e) => setForm({ ...form, address_ta: e.target.value })}
@@ -467,6 +467,197 @@ export function AuditLogPage({ token }: { token: string }) {
             </table>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+export function SettingsPage({
+  token,
+  role,
+  staffName,
+  lockMinutes,
+  onLockMinutesChange,
+  onLockNow,
+}: {
+  token: string;
+  role: Role;
+  staffName: string;
+  lockMinutes: number;
+  onLockMinutesChange: (minutes: number) => void;
+  onLockNow: () => void;
+}) {
+  const { lang, showToast } = useApp();
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+
+  const handleChangeOwnPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4,8}$/.test(currentPin)) {
+      showToast(
+        lang === 'ta' ? 'தற்போதைய PIN (4–8 இலக்கங்கள்) உள்ளிடவும்.' : 'Enter your current 4–8 digit PIN.',
+        'error',
+      );
+      return;
+    }
+    if (!/^\d{4,8}$/.test(newPin)) {
+      showToast(
+        lang === 'ta' ? 'புதிய PIN 4 முதல் 8 இலக்கங்களாக இருக்க வேண்டும்.' : 'New PIN must be 4 to 8 digits.',
+        'error',
+      );
+      return;
+    }
+    if (newPin !== confirmPin) {
+      showToast(
+        lang === 'ta' ? 'புதிய PIN இரண்டும் பொருந்தவில்லை.' : 'New PIN confirmation does not match.',
+        'error',
+      );
+      return;
+    }
+    if (currentPin === newPin) {
+      showToast(
+        lang === 'ta' ? 'புதிய PIN பழைய PIN-இலிருந்து வேறுபட்டிருக்க வேண்டும்.' : 'New PIN must be different from current PIN.',
+        'error',
+      );
+      return;
+    }
+
+    setSavingPin(true);
+    try {
+      await api.changeOwnPin(currentPin, newPin, token);
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmPin('');
+      showToast(
+        lang === 'ta' ? 'உங்கள் PIN வெற்றிகரமாக மாற்றப்பட்டது!' : 'Your PIN has been updated successfully.',
+        'success',
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : lang === 'ta'
+            ? 'PIN மாற்ற முடியவில்லை.'
+            : 'Could not update PIN.',
+        'error',
+      );
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  return (
+    <div className="workflow-page inside-scroll">
+      <div className="page-title compact">
+        <div>
+          <p className="eyebrow">{staffName} • {role.toUpperCase()}</p>
+          <h1>{lang === 'ta' ? 'அமைப்புகள் & பாதுகாப்பு' : 'Settings & Security'}</h1>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gap: 16, maxWidth: 680 }}>
+        {/* 1. Change Own PIN */}
+        <form className="workflow-card" onSubmit={handleChangeOwnPin} style={{ display: 'grid', gap: 12 }}>
+          <h3 style={{ margin: 0 }}>
+            🔐 {lang === 'ta' ? 'எனது PIN எண்ணை மாற்று' : 'Change My PIN'}
+          </h3>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+            {lang === 'ta'
+              ? 'உள்நுழைவு மற்றும் திரைப் பூட்டைத் திறக்கப் பயன்படும் உங்கள் 4–8 இலக்க PIN எண்ணை மாற்றவும்.'
+              : 'Update your personal 4–8 digit PIN used for sign-in and unlocking the terminal.'}
+          </p>
+
+          <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+            <span>{lang === 'ta' ? 'தற்போதைய PIN *' : 'Current PIN *'}</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              value={currentPin}
+              onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+              placeholder="••••"
+              style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
+            />
+          </label>
+
+          <div className="form-row-2">
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+              <span>{lang === 'ta' ? 'புதிய PIN (4–8 இலக்கங்கள்) *' : 'New PIN (4–8 digits) *'}</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                placeholder="••••"
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
+              />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+              <span>{lang === 'ta' ? 'புதிய PIN உறுதிப்படுத்தல் *' : 'Confirm New PIN *'}</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                value={confirmPin}
+                onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                placeholder="••••"
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
+              />
+            </label>
+          </div>
+
+          <button type="submit" className="primary-action" disabled={savingPin}>
+            <Icon name="check" size={18} />
+            <span>{savingPin ? '...' : lang === 'ta' ? 'PIN மாற்றத்தைச் சேமி' : 'Update My PIN'}</span>
+          </button>
+        </form>
+
+        {/* 2. Screen Lock & Inactivity Timeout */}
+        <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
+          <h3 style={{ margin: 0 }}>
+            🔒 {lang === 'ta' ? 'தானியங்கி திரைப் பூட்டு' : 'Terminal Lock & Auto-Lock'}
+          </h3>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+            {lang === 'ta'
+              ? 'செயலற்ற நேரத்திற்குப் பிறகு முனையம் தானாகப் பூட்டப்படும். எந்த நேரத்திலும் Ctrl+L அழுத்திப் பூட்டலாம்.'
+              : 'Automatically lock the terminal after inactivity to protect sales and ledgers. Press Ctrl+L anytime to lock immediately.'}
+          </p>
+
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700, flex: 1, minWidth: 220 }}>
+              <span>{lang === 'ta' ? 'தானியங்கி பூட்டு நேரம்' : 'Auto-Lock After Inactivity'}</span>
+              <select
+                value={String(lockMinutes)}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  onLockMinutesChange(next);
+                  showToast(
+                    lang === 'ta' ? 'பூட்டு நேரம் புதுப்பிக்கப்பட்டது.' : 'Auto-lock preference saved.',
+                    'success',
+                  );
+                }}
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
+              >
+                <option value="1">{lang === 'ta' ? '1 நிமிடம்' : '1 minute'}</option>
+                <option value="5">{lang === 'ta' ? '5 நிமிடங்கள்' : '5 minutes'}</option>
+                <option value="10">{lang === 'ta' ? '10 நிமிடங்கள் (இயல்புநிலை)' : '10 minutes (Default)'}</option>
+                <option value="15">{lang === 'ta' ? '15 நிமிடங்கள்' : '15 minutes'}</option>
+                <option value="30">{lang === 'ta' ? '30 நிமிடங்கள்' : '30 minutes'}</option>
+                <option value="0">{lang === 'ta' ? 'முடக்கப்பட்டது (கைமுறை பூட்டு மட்டும்)' : 'Disabled (Manual lock only)'}</option>
+              </select>
+            </label>
+
+            <button
+              type="button"
+              className="btn-modify-large"
+              style={{ marginTop: 20, background: '#0F172A' }}
+              onClick={onLockNow}
+            >
+              <Icon name="lock" size={16} />
+              <span>{lang === 'ta' ? 'இப்போது பூட்டு (Ctrl+L)' : 'Lock Terminal Now (Ctrl+L)'}</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

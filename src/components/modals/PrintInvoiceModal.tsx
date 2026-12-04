@@ -208,7 +208,7 @@ export function PrintInvoiceModal({
                 className={docLang === 'ta' ? 'active' : ''}
                 onClick={() => setDocLang('ta')}
               >
-                தமிழ்
+                {lang === 'ta' ? 'தமிழ்' : 'Tamil'}
               </button>
             </div>
 

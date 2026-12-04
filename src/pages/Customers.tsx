@@ -326,7 +326,7 @@ export function Customers({
                 }}
               >
                 <Icon name="plus" size={14} />
-                <span>{lang === 'ta' ? '+ வாடிக்கையாளர்' : '+ Customer'}</span>
+                <span>{lang === 'ta' ? 'வாடிக்கையாளர்' : 'Customer'}</span>
               </button>
             )}
           </div>

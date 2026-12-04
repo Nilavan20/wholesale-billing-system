@@ -17,6 +17,8 @@ dist-ssr/
 # Build & Distribution artifacts
 build/
 dist/
+dist-server/
+dist-electron/
 *.spec.bak
 
 # Archives

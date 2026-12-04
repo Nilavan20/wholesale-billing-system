@@ -9,7 +9,8 @@ export type Screen =
   | 'reports'
   | 'staff'
   | 'shop'
-  | 'audit';
+  | 'audit'
+  | 'settings';
 
 export type IconName =
   | 'sale'

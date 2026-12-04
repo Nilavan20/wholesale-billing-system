@@ -972,7 +972,7 @@ export function Stock({
                     }}
                   >
                     <Icon name="plus" size={18} />
-                    <span>{lang === 'ta' ? '+ புதிய பொருள் சேர்க்க' : '+ Add New Product'}</span>
+                    <span>{lang === 'ta' ? 'புதிய பொருள் சேர்க்க' : 'Add New Product'}</span>
                   </button>
                 </div>
               )}

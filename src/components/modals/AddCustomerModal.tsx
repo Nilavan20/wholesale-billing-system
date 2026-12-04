@@ -105,7 +105,7 @@ export function AddCustomerModal({
             <input
               value={nameTa}
               onChange={(e) => setNameTa(e.target.value)}
-              placeholder="எ.கா. முருகன் ஸ்டோர்ஸ்"
+              placeholder={lang === 'ta' ? 'எ.கா. முருகன் ஸ்டோர்ஸ்' : 'e.g. Murugan Stores (Tamil)'}
               style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
             />
           </label>

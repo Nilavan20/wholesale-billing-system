@@ -734,6 +734,55 @@ export function createApiRouter(): express.Router {
     res.json({ ok: true });
   });
 
+  router.post('/auth/change-own-pin', requireAuth, (req: AuthedRequest, res: Response) => {
+    const currentPin = String(req.body?.currentPin ?? '').trim();
+    const newPin = String(req.body?.newPin ?? '').trim();
+
+    if (!/^\d{4,8}$/.test(newPin)) {
+      res.status(400).json({ error: 'New PIN must be 4 to 8 digits.' });
+      return;
+    }
+
+    const row = db
+      .prepare(`SELECT * FROM staff WHERE id = ? AND is_active = 1`)
+      .get(req.staff!.id) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Staff account not found.' });
+      return;
+    }
+
+    if (!currentPin || !verifyPin(currentPin, String(row.pin_salt), String(row.pin_hash))) {
+      res.status(401).json({ error: 'Current PIN is incorrect.' });
+      return;
+    }
+
+    const { salt, hash } = hashPin(newPin);
+    const now = getColomboTimestamp();
+    withTransaction(() => {
+      db.prepare(
+        `UPDATE staff SET pin_salt = ?, pin_hash = ?, failed_attempts = 0, locked_until_ms = NULL, updated_at = ? WHERE id = ?`,
+      ).run(salt, hash, now, req.staff!.id);
+
+      // Revoke any other old sessions for this user while keeping current session active
+      db.prepare(`DELETE FROM sessions WHERE staff_id = ? AND token_hash != ?`).run(
+        req.staff!.id,
+        req.staff!.tokenHash,
+      );
+
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'OWN_PIN_CHANGED',
+        entityType: 'staff',
+        entityId: req.staff!.id,
+        after: { selfService: true },
+      });
+    });
+
+    res.json({ ok: true });
+  });
+
   // =========================================================================
   // 2. DASHBOARD TODAY (Colombo Business Day)
   // =========================================================================
@@ -2073,6 +2122,14 @@ export function createApiRouter(): express.Router {
 
     try {
       const responsePayload = withTransaction(() => {
+        if (String(customer_id) === 'CUST-WALKIN') {
+          const nowTs = getColomboTimestamp();
+          db.prepare(
+            `INSERT OR IGNORE INTO customers (id, name, name_ta, phone, address, credit_limit_cents, balance_cents, is_archived, created_at, updated_at)
+             VALUES ('CUST-WALKIN', 'Walk-in Cash Customer', 'நேரடி ரொக்க வாடிக்கையாளர்', '', '', 0, 0, 0, ?, ?)`,
+          ).run(nowTs, nowTs);
+        }
+
         const cust = db
           .prepare(`SELECT * FROM customers WHERE id = ?`)
           .get(String(customer_id)) as Record<string, unknown> | undefined;

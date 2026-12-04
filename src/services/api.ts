@@ -117,6 +117,14 @@ export const api = {
     return request<T>(path, { method: 'PUT', body, token });
   },
 
+  changeOwnPin(currentPin: string, newPin: string, token: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/auth/change-own-pin', {
+      method: 'POST',
+      body: { currentPin, newPin },
+      token,
+    });
+  },
+
   getStatus(): Promise<AuthStatusResponse> {
     return request<AuthStatusResponse>('/auth/status');
   },

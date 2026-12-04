@@ -492,15 +492,23 @@ export function Sale({
 
   const [repeatingOrder, setRepeatingOrder] = useState(false);
 
-  const walkInCustomer = customers.find(
+  const walkInCustomer: Customer = customers.find(
     (c) =>
+      c.id === 'CUST-WALKIN' ||
       c.name.toLowerCase().includes('walk-in') ||
       c.name.toLowerCase().includes('walk in') ||
       c.name.toLowerCase().includes('cash customer'),
-  );
+  ) || {
+    id: 'CUST-WALKIN',
+    name: 'Walk-in Cash Customer',
+    name_ta: 'நேரடி ரொக்க வாடிக்கையாளர்',
+    phone: '',
+    balance: 0,
+    cans: 0,
+    credit_limit: 0,
+  };
 
   const handleWalkInQuickStart = () => {
-    if (!walkInCustomer) return;
     setCustomer(walkInCustomer);
     setStep(2);
   };
@@ -728,20 +736,18 @@ export function Sale({
                 title={lang === 'ta' ? 'புதிய வாடிக்கையாளர்' : 'Add New Customer'}
               >
                 <Icon name="plus" size={14} />
-                <span>{lang === 'ta' ? 'புதியவர்' : '+ New'}</span>
+                <span>{lang === 'ta' ? 'புதியவர்' : 'New'}</span>
               </button>
-              {walkInCustomer && (
-                <button
-                  type="button"
-                  className="btn-add-customer-quick"
-                  style={{ background: '#0F172A', borderColor: '#0F172A', color: '#FFFFFF' }}
-                  onClick={handleWalkInQuickStart}
-                  title={t('walkInCash')}
-                >
-                  <Icon name="cash" size={14} />
-                  <span>{lang === 'ta' ? 'நேரடி ரொக்கம்' : 'Walk-in'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn-add-customer-quick"
+                style={{ background: '#0F172A', borderColor: '#0F172A', color: '#FFFFFF' }}
+                onClick={handleWalkInQuickStart}
+                title={t('walkInCash')}
+              >
+                <Icon name="cash" size={14} />
+                <span>{lang === 'ta' ? 'நேரடி ரொக்கம்' : 'Walk-in'}</span>
+              </button>
             </div>
 
             {pendingSwitchCustomer && (
@@ -1038,6 +1044,25 @@ export function Sale({
                       />
                       <button type="button" disabled={!canSell} onClick={() => add(p, 1)} aria-label="Increase quantity">
                         <Icon name="plus" size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canSell}
+                        onClick={() => add(p, 5)}
+                        title={lang === 'ta' ? '+5 சேர்க்க' : 'Add 5'}
+                        style={{
+                          padding: '0 6px',
+                          height: 32,
+                          borderRadius: 6,
+                          border: '1px solid #BAE6FD',
+                          background: '#F0F9FF',
+                          color: '#0369A1',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          cursor: canSell ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        +5
                       </button>
                     </div>
                   </div>

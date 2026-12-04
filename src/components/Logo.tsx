@@ -32,18 +32,18 @@ export function Logo({
       >
         <Icon name="bottle" size={compact ? 18 : 24} />
       </span>
-      <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
-        <strong
-          style={{
-            color: light ? '#FFFFFF' : '#0F172A',
-            fontSize: compact ? 15 : 17,
-            fontWeight: 800,
-            letterSpacing: '-0.01em',
-          }}
-        >
-          {title}
-        </strong>
-        {!compact && (
+      {!compact && (
+        <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
+          <strong
+            style={{
+              color: light ? '#FFFFFF' : '#0F172A',
+              fontSize: 17,
+              fontWeight: 800,
+              letterSpacing: '-0.01em',
+            }}
+          >
+            {title}
+          </strong>
           <small
             style={{
               color: light ? '#38BDF8' : '#0284C7',
@@ -54,8 +54,8 @@ export function Logo({
           >
             {subtitle}
           </small>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

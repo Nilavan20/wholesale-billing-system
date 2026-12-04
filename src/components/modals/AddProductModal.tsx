@@ -176,7 +176,7 @@ export function AddProductModal({
               <input
                 value={nameTa}
                 onChange={(e) => setNameTa(e.target.value)}
-                placeholder="எ.கா. 1.5 லிட்டர் தண்ணீர்"
+                placeholder={lang === 'ta' ? 'எ.கா. 1.5 லிட்டர் தண்ணீர்' : 'e.g. 1.5 L Water (Tamil)'}
                 style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
               />
             </label>
