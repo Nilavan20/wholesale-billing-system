@@ -432,29 +432,49 @@ export function Home({
               <button
                 type="button"
                 className="pro-link-btn"
-                onClick={() => setScreen('stock')}
+                onClick={() => openStockForProduct(can19L?.type_id)}
               >
                 {t('manage')} →
               </button>
             </div>
 
             <div className="pro-container-matrix">
-              <div className="pro-matrix-cell">
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => openStockForProduct(can19L?.type_id)}
+              >
                 <span className="pro-matrix-label">{t('fullAtPlant')}</span>
                 <b className="pro-matrix-val text-green">{can19Stock}</b>
-              </div>
-              <div className="pro-matrix-cell">
+              </button>
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => openStockForProduct(can19L?.type_id)}
+              >
                 <span className="pro-matrix-label">{t('emptyAtPlant')}</span>
                 <b className="pro-matrix-val text-amber">{can19Used}</b>
-              </div>
-              <div className="pro-matrix-cell">
+              </button>
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => setScreen('customers')}
+              >
                 <span className="pro-matrix-label">{t('atCustomers')}</span>
                 <b className="pro-matrix-val text-blue">{cansAtCustomers}</b>
-              </div>
-              <div className="pro-matrix-cell">
+              </button>
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => openStockForProduct(can19L?.type_id)}
+              >
                 <span className="pro-matrix-label">{t('damagedCount')}</span>
                 <b className="pro-matrix-val text-red">{can19Damaged}</b>
-              </div>
+              </button>
             </div>
           </div>
 
