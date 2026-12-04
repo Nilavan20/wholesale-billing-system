@@ -2265,6 +2265,13 @@ export function createApiRouter(): express.Router {
         const projectedInvoiceTotalCents = projectedSubtotalCents - discountCents;
         const previousDebtCents = Math.max(0, priorBalanceCents);
 
+        if (String(customer_id) === 'CUST-WALKIN' && tenderedCents < projectedInvoiceTotalCents) {
+          throw Object.assign(
+            new Error('Walk-in cash customers must pay the full bill amount.'),
+            { statusCode: 400, notPosted: true },
+          );
+        }
+
         // STRICT Phase 1B Bank Transfer excess block (checked before any DB writes)
         if (dbMethod === 'bank_transfer' && tenderedCents > projectedInvoiceTotalCents + previousDebtCents) {
           throw Object.assign(

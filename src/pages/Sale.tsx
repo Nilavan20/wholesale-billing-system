@@ -68,6 +68,14 @@ export function Sale({
   const [customerError, setCustomerError] = useState(false);
   const [, setOpsTick] = useState(0);
   const [stalePriceNotice, setStalePriceNotice] = useState<StalePriceNotice | null>(null);
+  const [productFilter, setProductFilter] = useState('');
+  const [autoOpenReceipt, setAutoOpenReceipt] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('wb_auto_print') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const getProductKey = (p: Product) => (p.type_id ? String(p.type_id) : '');
 
   useEffect(() => subscribePendingOps(() => setOpsTick((n) => n + 1)), []);
@@ -334,7 +342,10 @@ export function Sale({
   const pendingSale = getPendingOperation('/sales/create');
   const pendingCheckout = Boolean(pendingSale);
 
-  const saveInvoice = async (retry = false) => {
+  const isWalkInCustomer = customer.id === 'CUST-WALKIN';
+  const walkInUnderpaid = isWalkInCustomer && (payMode === 'credit' || numCashReceived < total);
+
+  const saveInvoice = async (retry = false, quickExactCash = false) => {
     if (checkoutInFlight.current || !queueReady) return;
     if (!retry && pendingCheckout) {
       setCheckoutError(
@@ -346,9 +357,11 @@ export function Sale({
     }
     if (
       !retry &&
-      (!customer.id || invalidCans || invalidCash || invalidDiscount || bankExcessBlocked)
+      !quickExactCash &&
+      (!customer.id || invalidCans || invalidCash || invalidDiscount || bankExcessBlocked || walkInUnderpaid)
     )
       return;
+    if (!retry && quickExactCash && (!customer.id || subtotal <= 0)) return;
     if (!retry && hasMissingCartItems) {
       setCheckoutError(
         lang === 'ta'
@@ -380,6 +393,14 @@ export function Sale({
           };
         });
 
+      const effectivePayMode = quickExactCash ? 'cash' : payMode;
+      const effectiveMethod = quickExactCash ? 'cash' : paymentMethod;
+      const effectiveDiscount = quickExactCash ? 0 : discountCents / 100;
+      const effectiveCashReceived = quickExactCash ? total : numCashReceived;
+      const effectiveApplied = quickExactCash ? total : appliedToBill;
+      const effectiveApplyDebt = quickExactCash ? true : shouldApplyToDebt;
+      const effectiveCansReturn = quickExactCash ? 0 : numCansReturn;
+
       const res = retry
         ? await retryOperation<any>('/sales/create', token)
         : await submitOnce<any>(
@@ -387,15 +408,15 @@ export function Sale({
             {
               customer_id: customer.id,
               items: saleItems,
-              payment_type: payMode,
-              payment_method: paymentMethod,
-              discount: discountCents / 100,
-              cash_received: numCashReceived,
-              amount_paid: appliedToBill,
-              apply_to_old_debt: shouldApplyToDebt,
+              payment_type: effectivePayMode,
+              payment_method: effectiveMethod,
+              discount: effectiveDiscount,
+              cash_received: effectiveCashReceived,
+              amount_paid: effectiveApplied,
+              apply_to_old_debt: effectiveApplyDebt,
               expected_previous_balance: customer.balance,
-              empty_cans_returned: numCansReturn,
-              ...(numCansReturn > 0 ? { return_container_type_id: selectedCanType } : {}),
+              empty_cans_returned: effectiveCansReturn,
+              ...(effectiveCansReturn > 0 ? { return_container_type_id: selectedCanType } : {}),
             },
             token,
             {
@@ -414,7 +435,11 @@ export function Sale({
           : `Invoice ${invoice.invoice_number} saved.`,
         'success',
       );
-      setCreatedInvoice(invoice);
+      if (autoOpenReceipt) {
+        setCreatedInvoice(invoice);
+      } else {
+        setStep(1);
+      }
       setStalePriceNotice(null);
 
       if (!retry) {
@@ -586,6 +611,16 @@ export function Sale({
   };
   const regularWaterProducts = products.filter((p) => !isEmptyCanProduct(p));
   const emptyCanProducts = products.filter((p) => isEmptyCanProduct(p));
+
+  const filteredRegularProducts = regularWaterProducts.filter((p) => {
+    const q = productFilter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.ta.toLowerCase().includes(q) ||
+      (p.sku || '').toLowerCase().includes(q)
+    );
+  });
 
   const pendingSaleCustomerLabel = pendingSale?.meta
     ? lang === 'ta' && pendingSale.meta.customerNameTa
@@ -982,11 +1017,25 @@ export function Sale({
               </div>
             )}
 
-            <div className="category-section-label">
+            <div className="category-section-label" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <span>{lang === 'ta' ? 'தண்ணீர் வகைகள்' : 'Water Categories'}</span>
+              <input
+                type="search"
+                value={productFilter}
+                onChange={(e) => setProductFilter(e.target.value)}
+                placeholder={lang === 'ta' ? 'பொருள் தேடுக...' : 'Filter products...'}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 8,
+                  border: '1px solid #CBD5E1',
+                  fontSize: 12.5,
+                  minWidth: 180,
+                  background: '#FFFFFF',
+                }}
+              />
             </div>
             <div className="product-grid">
-              {regularWaterProducts.map((p) => {
+              {filteredRegularProducts.map((p) => {
                 const canSell = Boolean(p.type_id && p.price !== null && p.stock > 0);
                 const key = getProductKey(p);
                 const currentQty = key ? cart[key] || 0 : 0;
@@ -1063,6 +1112,25 @@ export function Sale({
                         }}
                       >
                         +5
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canSell}
+                        onClick={() => add(p, 10)}
+                        title={lang === 'ta' ? '+10 சேர்க்க' : 'Add 10'}
+                        style={{
+                          padding: '0 6px',
+                          height: 32,
+                          borderRadius: 6,
+                          border: '1px solid #BAE6FD',
+                          background: '#F0F9FF',
+                          color: '#0369A1',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          cursor: canSell ? 'pointer' : 'not-allowed',
+                        }}
+                      >
+                        +10
                       </button>
                     </div>
                   </div>
@@ -1226,9 +1294,44 @@ export function Sale({
                 <span>{t('total')}</span>
                 <b className="tabular-nums">{formatMoney(subtotal)}</b>
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#475569', fontWeight: 700, marginBottom: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoOpenReceipt}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setAutoOpenReceipt(next);
+                    try {
+                      localStorage.setItem('wb_auto_print', next ? '1' : '0');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                />
+                <span>{lang === 'ta' ? 'சேமித்தவுடன் ரசீதைத் திற' : 'Auto-open receipt after save'}</span>
+              </label>
               <div className="cart-actions-row">
                 <button type="button" className="back-step-btn" onClick={() => setStep(1)}>
                   ← {t('back')}
+                </button>
+                <button
+                  type="button"
+                  disabled={!subtotal || hasMissingCartItems || saving || !queueReady || pendingCheckout}
+                  onClick={() => saveInvoice(false, true)}
+                  title={lang === 'ta' ? 'சரியான ரொக்கத்துடன் உடனே சேமிக்கவும்' : 'Complete exact cash sale immediately'}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: '#16A34A',
+                    color: '#FFFFFF',
+                    fontWeight: 800,
+                    fontSize: 13,
+                    cursor: !subtotal || hasMissingCartItems || saving ? 'not-allowed' : 'pointer',
+                    opacity: !subtotal || hasMissingCartItems || saving ? 0.5 : 1,
+                  }}
+                >
+                  💵 {lang === 'ta' ? 'ரொக்கம் & சேமி' : 'Exact Cash'}
                 </button>
                 <button
                   type="button"
@@ -1385,15 +1488,37 @@ export function Sale({
                       : `Customer holds: ${cansAlreadyWithCustomer} cans`}
                   </small>
                 </div>
-                <div className="large-cash-box mini-box" style={{ width: 88, margin: 0 }}>
-                  <input
-                    type="number"
-                    min="0"
-                    value={cansReturning}
-                    onChange={(e) => setCansReturning(e.target.value)}
-                    placeholder="0"
-                    style={{ width: '100%', textAlign: 'center', fontWeight: 800, fontSize: 16 }}
-                  />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {filledCansGiven > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCansReturning(String(filledCansGiven))}
+                      title={lang === 'ta' ? 'வழங்கிய அளவைப் பொருத்துக' : 'Match delivered cans'}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: 6,
+                        border: '1px solid #BAE6FD',
+                        background: '#F0F9FF',
+                        color: '#0369A1',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {lang === 'ta' ? `முழுதும் (${filledCansGiven})` : `Match (${filledCansGiven})`}
+                    </button>
+                  )}
+                  <div className="large-cash-box mini-box" style={{ width: 88, margin: 0 }}>
+                    <input
+                      type="number"
+                      min="0"
+                      value={cansReturning}
+                      onChange={(e) => setCansReturning(e.target.value)}
+                      placeholder="0"
+                      style={{ width: '100%', textAlign: 'center', fontWeight: 800, fontSize: 16 }}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1481,7 +1606,17 @@ export function Sale({
               <button
                 type="button"
                 className={payMode === 'credit' ? 'selected' : ''}
+                disabled={isWalkInCustomer}
+                title={
+                  isWalkInCustomer
+                    ? lang === 'ta'
+                      ? 'நேரடி வாடிக்கையாளருக்கு கடன் வழங்க முடியாது'
+                      : 'Credit is not available for Walk-in Cash customers'
+                    : undefined
+                }
+                style={isWalkInCustomer ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
                 onClick={() => {
+                  if (isWalkInCustomer) return;
                   setPayMode('credit');
                   setCashManuallyOverridden(true);
                   setCashReceived('0');
@@ -1754,6 +1889,7 @@ export function Sale({
                   invalidCash ||
                   invalidDiscount ||
                   bankExcessBlocked ||
+                  walkInUnderpaid ||
                   !subtotal ||
                   hasMissingCartItems
                 }
