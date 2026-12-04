@@ -221,6 +221,20 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS setup_requests (
+      id TEXT PRIMARY KEY,
+      slot_key TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      request_type TEXT NOT NULL DEFAULT 'setup' CHECK(request_type IN ('setup', 'restore', 'restock')),
+      note TEXT NOT NULL DEFAULT '',
+      requested_by_id TEXT NOT NULL,
+      requested_by_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'resolved', 'dismissed')),
+      resolved_by_name TEXT,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS audit_log (
       id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,

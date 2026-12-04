@@ -33,6 +33,9 @@ export function Home({
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [recentBills, setRecentBills] = useState<RecentBillRow[]>([]);
+  const [setupRequests, setSetupRequests] = useState<
+    Array<{ id: string; product_name: string; requested_by_name: string; request_type: string }>
+  >([]);
   const [loadingStock, setLoadingStock] = useState(true);
   const [stockError, setStockError] = useState(false);
 
@@ -97,6 +100,17 @@ export function Home({
       .get<RecentBillRow[]>('/invoices/list?date_filter=today&limit=5', token)
       .then((rows) => setRecentBills(Array.isArray(rows) ? rows : []))
       .catch(() => setRecentBills([]));
+
+    // 5. Fetch Pending Staff Setup Requests (Manager / Owner)
+    if (isManagerOrOwner) {
+      api
+        .get<Array<{ id: string; product_name: string; requested_by_name: string; request_type: string }>>(
+          '/setup-requests',
+          token,
+        )
+        .then((rows) => setSetupRequests(Array.isArray(rows) ? rows : []))
+        .catch(() => setSetupRequests([]));
+    }
   }, [token, isManagerOrOwner]);
 
   const openStockForProduct = (typeId?: string) => {
@@ -519,6 +533,48 @@ export function Home({
               </div>
             )}
           </div>
+
+          {/* Pending Staff Setup Requests (Manager / Owner) */}
+          {isManagerOrOwner && setupRequests.length > 0 && (
+            <div className="pro-card" style={{ borderColor: '#FCD34D', background: '#FFFBEB' }}>
+              <div className="pro-card-header" style={{ borderBottomColor: '#FDE68A' }}>
+                <div>
+                  <h2 className="pro-card-title" style={{ color: '#92400E' }}>
+                    📩 {isTa ? `பணியாளர் கோரிக்கைகள் (${setupRequests.length})` : `Staff Setup Requests (${setupRequests.length})`}
+                  </h2>
+                  <p className="pro-card-subtitle" style={{ color: '#B45309' }}>
+                    {isTa ? 'அமைக்க அல்லது மீட்கக் கோரப்பட்ட பொருட்கள்' : 'Products requested by cashiers'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="pro-link-btn"
+                  onClick={() => setScreen('stock')}
+                >
+                  {isTa ? 'சரக்கில் காண்க' : 'Act in Stock'} →
+                </button>
+              </div>
+              <div className="pro-stock-alert-list">
+                {setupRequests.slice(0, 4).map((req) => (
+                  <div key={req.id} className="pro-stock-alert-item" style={{ background: '#FFFFFF' }}>
+                    <div className="pro-stock-alert-info">
+                      <b className="pro-stock-name">{req.product_name}</b>
+                      <span className="pro-stock-sku">
+                        {isTa ? `கோரியவர்: ${req.requested_by_name}` : `Requested by ${req.requested_by_name}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="pro-btn-restock"
+                      onClick={() => setScreen('stock')}
+                    >
+                      {isTa ? 'சரிபார்' : 'Open'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Priority Collections & Held Cans */}
           <div className="pro-card">

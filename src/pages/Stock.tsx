@@ -86,6 +86,65 @@ export function Stock({
   const [productsError, setProductsError] = useState<string | null>(null);
   const lastStockReqIdRef = useRef<number>(0);
 
+  interface SetupRequestRow {
+    id: string;
+    slot_key: string;
+    product_name: string;
+    request_type: 'setup' | 'restore' | 'restock';
+    note: string;
+    requested_by_name: string;
+    status: string;
+    created_at: string;
+  }
+  const [setupRequests, setSetupRequests] = useState<SetupRequestRow[]>([]);
+  const [sendingReqKey, setSendingReqKey] = useState<string | null>(null);
+
+  const loadSetupRequests = () => {
+    api
+      .get<SetupRequestRow[]>('/setup-requests', token)
+      .then((rows) => setSetupRequests(Array.isArray(rows) ? rows : []))
+      .catch(() => setSetupRequests([]));
+  };
+
+  const sendSetupRequest = async (
+    slotKey: string,
+    productName: string,
+    requestType: 'setup' | 'restore' | 'restock',
+  ) => {
+    setSendingReqKey(slotKey);
+    try {
+      const res = await api.post<{ alreadyRequested?: boolean }>(
+        '/setup-requests',
+        { slot_key: slotKey, product_name: productName, request_type: requestType },
+        token,
+      );
+      showToast(
+        res.alreadyRequested
+          ? lang === 'ta'
+            ? 'இந்தக் கோரிக்கை ஏற்கனவே மேலாளருக்கு அனுப்பப்பட்டுள்ளது.'
+            : 'Request already sent to Manager / Owner.'
+          : lang === 'ta'
+            ? `'${productName}' அமைக்க மேலாளருக்கு கோரிக்கை அனுப்பப்பட்டது.`
+            : `Setup request sent for ${productName}.`,
+        'success',
+      );
+      loadSetupRequests();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to send request', 'error');
+    } finally {
+      setSendingReqKey(null);
+    }
+  };
+
+  const resolveSetupRequest = async (id: string, status: 'resolved' | 'dismissed' = 'resolved') => {
+    try {
+      await api.post(`/setup-requests/${id}/resolve`, { status }, token);
+      loadSetupRequests();
+    } catch {
+      // ignore
+    }
+  };
+
   const selectAndPersistProduct = (p: Product | null) => {
     setSelectedProduct(p);
     setShowReduceDamage(false);
@@ -213,7 +272,11 @@ export function Stock({
 
   useEffect(() => {
     loadProducts();
-    const handleRefresh = () => loadProducts();
+    loadSetupRequests();
+    const handleRefresh = () => {
+      loadProducts();
+      loadSetupRequests();
+    };
     window.addEventListener('refresh-stock-data', handleRefresh);
     return () => window.removeEventListener('refresh-stock-data', handleRefresh);
   }, [token, showArchived]);
@@ -736,6 +799,106 @@ export function Stock({
                 </div>
               )}
 
+              {isManagerOrOwner && setupRequests.length > 0 && (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: 12,
+                    borderRadius: 12,
+                    background: '#FFFBEB',
+                    border: '1px solid #FCD34D',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <b style={{ fontSize: 13.5, color: '#92400E' }}>
+                      📩 {lang === 'ta' ? `பணியாளர் அமைப்பு கோரிக்கைகள் (${setupRequests.length})` : `Pending Staff Setup Requests (${setupRequests.length})`}
+                    </b>
+                  </div>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    {setupRequests.map((req) => {
+                      const matchingSlot = STARTER_SLOTS.find((s) => s.slotKey === req.slot_key);
+                      return (
+                        <div
+                          key={req.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '8px 10px',
+                            background: '#FFFFFF',
+                            borderRadius: 8,
+                            border: '1px solid #FDE68A',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div>
+                            <b style={{ fontSize: 13, color: '#0F172A' }}>{req.product_name}</b>
+                            <small style={{ display: 'block', color: '#64748B', fontSize: 11.5 }}>
+                              {lang === 'ta'
+                                ? `கோரியவர்: ${req.requested_by_name} • வகை: ${req.request_type === 'restore' ? 'மீட்டெடுப்பு' : 'அமைப்பு'}`
+                                : `Requested by ${req.requested_by_name} • Action: ${req.request_type}`}
+                            </small>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {matchingSlot && req.request_type === 'setup' && (
+                              <button
+                                type="button"
+                                onClick={() => openSetupForSlot(matchingSlot)}
+                                style={{
+                                  padding: '5px 10px',
+                                  borderRadius: 6,
+                                  border: 'none',
+                                  background: '#0284C7',
+                                  color: '#FFFFFF',
+                                  fontSize: 11.5,
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {lang === 'ta' ? 'இப்போது அமை' : 'Set Up Now'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => resolveSetupRequest(req.id, 'resolved')}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: 6,
+                                border: '1px solid #BBF7D0',
+                                background: '#DCFCE7',
+                                color: '#166534',
+                                fontSize: 11.5,
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✓ {lang === 'ta' ? 'முடிந்தது' : 'Mark Done'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => resolveSetupRequest(req.id, 'dismissed')}
+                              style={{
+                                padding: '5px 8px',
+                                borderRadius: 6,
+                                border: '1px solid #E2E8F0',
+                                background: '#F8FAFC',
+                                color: '#64748B',
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="category-section-label" style={{ marginBottom: 10 }}>
                 <span>{lang === 'ta' ? 'முக்கிய 6 சரக்கு வகைகள்' : 'Stock Products (6 Standard Sizes)'}</span>
               </div>
@@ -834,11 +997,33 @@ export function Stock({
                           >
                             {lang === 'ta' ? 'மீட்க (Restore)' : 'Restore'}
                           </button>
-                        ) : (
-                          <small style={{ color: '#92400e', fontSize: 11, marginTop: 4 }}>
-                            {lang === 'ta' ? 'மேலாளரை அணுகவும்' : 'Ask a manager to restore.'}
-                          </small>
-                        )}
+                        ) : (() => {
+                          const hasReq = setupRequests.some((r) => r.slot_key === slotDef.slotKey && r.request_type === 'restore');
+                          return hasReq ? (
+                            <span style={{ marginTop: 6, padding: '4px 8px', borderRadius: 6, background: '#DCFCE7', color: '#166534', fontSize: 11, fontWeight: 800 }}>
+                              ✓ {lang === 'ta' ? 'கோரிக்கை அனுப்பப்பட்டது' : 'Requested'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={sendingReqKey === slotDef.slotKey}
+                              onClick={() => sendSetupRequest(slotDef.slotKey, lang === 'ta' ? slotDef.labelTa : slotDef.labelEn, 'restore')}
+                              style={{
+                                marginTop: 6,
+                                padding: '5px 10px',
+                                borderRadius: 6,
+                                border: '1px solid #F59E0B',
+                                background: '#FEF3C7',
+                                color: '#92400E',
+                                fontSize: 11,
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              📩 {lang === 'ta' ? 'மீட்கக் கோரு' : 'Request Restore'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     );
                   }
@@ -885,11 +1070,33 @@ export function Stock({
                           >
                             {lang === 'ta' ? 'பொருளை சரிபார்' : 'Review product'}
                           </button>
-                        ) : (
-                          <small style={{ color: '#991b1b', fontSize: 11, marginTop: 4 }}>
-                            {lang === 'ta' ? 'மேலாளரை அணுகவும்' : 'Ask a manager to set up.'}
-                          </small>
-                        )}
+                        ) : (() => {
+                          const hasReq = setupRequests.some((r) => r.slot_key === slotDef.slotKey);
+                          return hasReq ? (
+                            <span style={{ marginTop: 6, padding: '4px 8px', borderRadius: 6, background: '#DCFCE7', color: '#166534', fontSize: 11, fontWeight: 800 }}>
+                              ✓ {lang === 'ta' ? 'கோரிக்கை அனுப்பப்பட்டது' : 'Requested'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={sendingReqKey === slotDef.slotKey}
+                              onClick={() => sendSetupRequest(slotDef.slotKey, lang === 'ta' ? slotDef.labelTa : slotDef.labelEn, 'setup')}
+                              style={{
+                                marginTop: 6,
+                                padding: '5px 10px',
+                                borderRadius: 6,
+                                border: '1px solid #FCA5A5',
+                                background: '#FEE2E2',
+                                color: '#991B1B',
+                                fontSize: 11,
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              📩 {lang === 'ta' ? 'சரிபார்க்கக் கோரு' : 'Request Review'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     );
                   }
@@ -935,11 +1142,33 @@ export function Stock({
                         >
                           {lang === 'ta' ? 'அமைக்கவும்' : 'Set up'}
                         </button>
-                      ) : (
-                        <small style={{ color: '#64748b', fontSize: 11, marginTop: 6 }}>
-                          {lang === 'ta' ? 'மேலாளரிடம் கேட்கவும்.' : 'Ask a manager to set up.'}
-                        </small>
-                      )}
+                      ) : (() => {
+                        const hasReq = setupRequests.some((r) => r.slot_key === slotDef.slotKey);
+                        return hasReq ? (
+                          <span style={{ marginTop: 6, padding: '4px 10px', borderRadius: 6, background: '#DCFCE7', color: '#166534', fontSize: 11, fontWeight: 800 }}>
+                            ✓ {lang === 'ta' ? 'கோரிக்கை அனுப்பப்பட்டது' : 'Requested'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={sendingReqKey === slotDef.slotKey}
+                            onClick={() => sendSetupRequest(slotDef.slotKey, lang === 'ta' ? slotDef.labelTa : slotDef.labelEn, 'setup')}
+                            style={{
+                              marginTop: 6,
+                              padding: '5px 10px',
+                              borderRadius: 6,
+                              border: '1px solid #CBD5E1',
+                              background: '#FFFFFF',
+                              color: '#0284C7',
+                              fontSize: 11,
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            📩 {lang === 'ta' ? 'அமைக்கக் கோரு' : 'Request Setup'}
+                          </button>
+                        );
+                      })()}
                     </div>
                   );
                 })}
@@ -1855,6 +2084,11 @@ export function Stock({
         role={role}
         preset={addPreset}
         onSuccess={(newProd) => {
+          if (addPreset?.slotKey) {
+            setupRequests
+              .filter((r) => r.slot_key === addPreset.slotKey)
+              .forEach((r) => resolveSetupRequest(r.id, 'resolved'));
+          }
           selectAndPersistProduct(newProd);
           loadProducts();
           window.dispatchEvent(new CustomEvent('refresh-stock-data'));
