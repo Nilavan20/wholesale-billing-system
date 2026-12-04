@@ -564,7 +564,8 @@ export function createApiRouter(): express.Router {
     const lockedUntil =
       typeof staffRow.locked_until_ms === 'number' ? staffRow.locked_until_ms : null;
 
-    if (lockedUntil !== null && lockedUntil > nowMs) {
+    const trialShop = isTrialModeActive();
+    if (!trialShop && lockedUntil !== null && lockedUntil > nowMs) {
       writeAuditLog({
         actorId: staffId,
         actorName: String(staffRow.name),
@@ -589,7 +590,7 @@ export function createApiRouter(): express.Router {
       const lockExpired = lockedUntil !== null && lockedUntil <= nowMs;
       const baseAttempts = lockExpired ? 0 : Number(staffRow.failed_attempts ?? 0);
       const nextAttempts = baseAttempts + 1;
-      const shouldLock = nextAttempts >= MAX_FAILED_ATTEMPTS;
+      const shouldLock = !trialShop && nextAttempts >= MAX_FAILED_ATTEMPTS;
       const newLockedUntil = shouldLock ? nowMs + LOCKOUT_MS : null;
 
       withTransaction(() => {

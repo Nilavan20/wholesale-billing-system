@@ -48,6 +48,9 @@ export function Login({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) {
+        return;
+      }
       if (/^[0-9]$/.test(e.key)) {
         setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
       } else if (e.key === 'Backspace') {
@@ -188,7 +191,8 @@ export function Login({
   return (
     <div
       style={{
-        minHeight: '100vh',
+        height: '100vh',
+        overflowY: 'auto',
         backgroundColor: '#F8FAFC',
         backgroundImage: 'radial-gradient(#E2E8F0 1px, transparent 1px)',
         backgroundSize: '24px 24px',
@@ -643,6 +647,7 @@ export function Login({
                           setSelectedStaff(target);
                           setPin(demo.pin);
                           setError('');
+                          submitPinLogin(demo.pin, target);
                         }
                       }}
                       style={{
@@ -680,6 +685,12 @@ export function Login({
                   inputMode="numeric"
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && selectedStaff && pin.length >= 4 && !loading) {
+                      e.preventDefault();
+                      submitPinLogin();
+                    }
+                  }}
                   placeholder={lang === 'ta' ? 'PIN எண் உள்ளிடுக' : 'Enter PIN (4-8 digits)'}
                   style={{
                     flex: 1,
