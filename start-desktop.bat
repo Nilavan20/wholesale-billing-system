@@ -32,5 +32,9 @@ if errorlevel 1 (
 )
 
 :launch_app
+set "SHORTCUT=%USERPROFILE%\Desktop\Water Business Manager.lnk"
+if not exist "%SHORTCUT%" (
+    powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%SHORTCUT%'); $s.TargetPath = '%~dp0start-desktop.bat'; $s.WorkingDirectory = '%~dp0'; $s.Description = 'Water Business Manager Desktop App'; $s.Save()" >nul 2>nul
+)
 echo [INFO] Launching Water Business Manager Desktop App...
 call npx electron .
