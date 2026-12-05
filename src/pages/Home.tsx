@@ -33,6 +33,9 @@ export function Home({
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [recentBills, setRecentBills] = useState<RecentBillRow[]>([]);
+  const [setupRequests, setSetupRequests] = useState<
+    Array<{ id: string; product_name: string; requested_by_name: string; request_type: string }>
+  >([]);
   const [loadingStock, setLoadingStock] = useState(true);
   const [stockError, setStockError] = useState(false);
 
@@ -97,6 +100,17 @@ export function Home({
       .get<RecentBillRow[]>('/invoices/list?date_filter=today&limit=5', token)
       .then((rows) => setRecentBills(Array.isArray(rows) ? rows : []))
       .catch(() => setRecentBills([]));
+
+    // 5. Fetch Pending Staff Setup Requests (Manager / Owner)
+    if (isManagerOrOwner) {
+      api
+        .get<Array<{ id: string; product_name: string; requested_by_name: string; request_type: string }>>(
+          '/setup-requests',
+          token,
+        )
+        .then((rows) => setSetupRequests(Array.isArray(rows) ? rows : []))
+        .catch(() => setSetupRequests([]));
+    }
   }, [token, isManagerOrOwner]);
 
   const openStockForProduct = (typeId?: string) => {
@@ -418,29 +432,49 @@ export function Home({
               <button
                 type="button"
                 className="pro-link-btn"
-                onClick={() => setScreen('stock')}
+                onClick={() => openStockForProduct(can19L?.type_id)}
               >
                 {t('manage')} →
               </button>
             </div>
 
             <div className="pro-container-matrix">
-              <div className="pro-matrix-cell">
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => openStockForProduct(can19L?.type_id)}
+              >
                 <span className="pro-matrix-label">{t('fullAtPlant')}</span>
                 <b className="pro-matrix-val text-green">{can19Stock}</b>
-              </div>
-              <div className="pro-matrix-cell">
+              </button>
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => openStockForProduct(can19L?.type_id)}
+              >
                 <span className="pro-matrix-label">{t('emptyAtPlant')}</span>
                 <b className="pro-matrix-val text-amber">{can19Used}</b>
-              </div>
-              <div className="pro-matrix-cell">
+              </button>
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => setScreen('customers')}
+              >
                 <span className="pro-matrix-label">{t('atCustomers')}</span>
                 <b className="pro-matrix-val text-blue">{cansAtCustomers}</b>
-              </div>
-              <div className="pro-matrix-cell">
+              </button>
+              <button
+                type="button"
+                className="pro-matrix-cell"
+                style={{ cursor: 'pointer', border: 'none', textAlign: 'center' }}
+                onClick={() => openStockForProduct(can19L?.type_id)}
+              >
                 <span className="pro-matrix-label">{t('damagedCount')}</span>
                 <b className="pro-matrix-val text-red">{can19Damaged}</b>
-              </div>
+              </button>
             </div>
           </div>
 
@@ -519,6 +553,48 @@ export function Home({
               </div>
             )}
           </div>
+
+          {/* Pending Staff Setup Requests (Manager / Owner) */}
+          {isManagerOrOwner && setupRequests.length > 0 && (
+            <div className="pro-card" style={{ borderLeft: '4px solid #0284C7' }}>
+              <div className="pro-card-header">
+                <div>
+                  <h2 className="pro-card-title">
+                    {isTa ? `பணியாளர் கோரிக்கைகள் (${setupRequests.length})` : `Staff Setup Requests (${setupRequests.length})`}
+                  </h2>
+                  <p className="pro-card-subtitle">
+                    {isTa ? 'அமைக்க அல்லது மீட்கக் கோரப்பட்ட பொருட்கள்' : 'Products requested by cashiers'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="pro-link-btn"
+                  onClick={() => setScreen('stock')}
+                >
+                  {isTa ? 'சரக்கில் காண்க' : 'Act in Stock'} →
+                </button>
+              </div>
+              <div className="pro-stock-alert-list">
+                {setupRequests.slice(0, 4).map((req) => (
+                  <div key={req.id} className="pro-stock-alert-item">
+                    <div className="pro-stock-alert-info">
+                      <b className="pro-stock-name">{req.product_name}</b>
+                      <span className="pro-stock-sku">
+                        {isTa ? `கோரியவர்: ${req.requested_by_name}` : `Requested by ${req.requested_by_name}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="pro-btn-restock"
+                      onClick={() => setScreen('stock')}
+                    >
+                      {isTa ? 'அமைக்கவும்' : 'Review'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Priority Collections & Held Cans */}
           <div className="pro-card">

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  createDatabaseBackup,
   db,
   generateNextInvoiceNumber,
   getNextBatchNumber,
@@ -21,6 +22,7 @@ import {
   withTransaction,
   writeAuditLog,
 } from './db.ts';
+import { listBackups, runBackup } from './backup.ts';
 import { getColomboBusinessDate, getColomboTimestamp } from '../shared/colomboTime.ts';
 import { isForbiddenBinding, STARTER_SLOTS } from '../shared/starterCatalog.ts';
 import type { InvoiceSnapshot, StaffRole, StarterSlotKey } from '../shared/types.ts';
@@ -104,6 +106,23 @@ function methodToClient(method: string): 'cash' | 'bank' {
   return method === 'bank_transfer' || method === 'bank' ? 'bank' : 'cash';
 }
 
+/** Sri Lankan mobile/landline: digits only, exactly 10 digits starting with 0 (+94 / 94 prefix accepted). */
+function normalizePhone(raw: unknown): { ok: true; phone: string } | { ok: false; error: string } {
+  let digits = String(raw ?? '').replace(/[\s\-().]/g, '');
+  if (digits === '') return { ok: true, phone: '' };
+  if (digits.startsWith('+94')) digits = `0${digits.slice(3)}`;
+  else if (/^94\d{9}$/.test(digits)) digits = `0${digits.slice(2)}`;
+  if (!/^0\d{9}$/.test(digits)) {
+    return { ok: false, error: 'Phone number must be exactly 10 digits (numbers only), e.g. 0771234567.' };
+  }
+  return { ok: true, phone: digits };
+}
+
+function parseCustomerType(raw: unknown): 'wholesale' | 'retail' | null {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return v === 'wholesale' || v === 'retail' ? v : null;
+}
+
 function formatProductForClient(row: Record<string, unknown>, includeCosts: boolean) {
   const unit = String(row.sold_by || 'bottle');
   const name = String(row.name_en || '');
@@ -116,6 +135,7 @@ function formatProductForClient(row: Record<string, unknown>, includeCosts: bool
     price: row.selling_price_cents !== null && row.selling_price_cents !== undefined
       ? toRupees(Number(row.selling_price_cents))
       : null,
+    discount: toRupees(Number(row.discount_cents ?? 0)),
     stock: Number(row.stock_qty ?? 0),
     unit,
     sku: String(row.sku || ''),
@@ -169,6 +189,7 @@ function formatCustomerForClient(row: Record<string, unknown>) {
     address: String(row.address || ''),
     balance: Number((Number(row.balance_cents ?? 0) / 100).toFixed(2)),
     credit_limit: Number((Number(row.credit_limit_cents ?? 0) / 100).toFixed(2)),
+    customer_type: row.customer_type === 'retail' ? 'retail' : 'wholesale',
     cans: totalCans,
     is_active: Number(row.is_archived) === 0,
     container_types: containerTypes,
@@ -567,9 +588,10 @@ export function createApiRouter(): express.Router {
     const lockedUntil =
       typeof staffRow.locked_until_ms === 'number' ? staffRow.locked_until_ms : null;
 
-    const trialShop = isTrialModeActive();
-    const bypassDemoLockout = trialShop && ['STF-OWN', 'STF-MGR', 'STF-EMP'].includes(staffId);
-    if (!bypassDemoLockout && lockedUntil !== null && lockedUntil > nowMs) {
+    // Trial shop: the three built-in demo accounts never lock (so demos always work).
+    // Staff accounts you create yourself lock after 5 wrong PINs, same as a real shop.
+    const demoAccountExempt = isTrialModeActive() && ['STF-OWNER', 'STF-MGR', 'STF-EMP'].includes(staffId);
+    if (!demoAccountExempt && lockedUntil !== null && lockedUntil > nowMs) {
       writeAuditLog({
         actorId: staffId,
         actorName: String(staffRow.name),
@@ -594,7 +616,7 @@ export function createApiRouter(): express.Router {
       const lockExpired = lockedUntil !== null && lockedUntil <= nowMs;
       const baseAttempts = lockExpired ? 0 : Number(staffRow.failed_attempts ?? 0);
       const nextAttempts = baseAttempts + 1;
-      const shouldLock = !bypassDemoLockout && nextAttempts >= MAX_FAILED_ATTEMPTS;
+      const shouldLock = !demoAccountExempt && nextAttempts >= MAX_FAILED_ATTEMPTS;
       const newLockedUntil = shouldLock ? nowMs + LOCKOUT_MS : null;
 
       withTransaction(() => {
@@ -734,6 +756,55 @@ export function createApiRouter(): express.Router {
     res.json({ ok: true });
   });
 
+  router.post('/auth/change-own-pin', requireAuth, (req: AuthedRequest, res: Response) => {
+    const currentPin = String(req.body?.currentPin ?? '').trim();
+    const newPin = String(req.body?.newPin ?? '').trim();
+
+    if (!/^\d{4,8}$/.test(newPin)) {
+      res.status(400).json({ error: 'New PIN must be 4 to 8 digits.' });
+      return;
+    }
+
+    const row = db
+      .prepare(`SELECT * FROM staff WHERE id = ? AND is_active = 1`)
+      .get(req.staff!.id) as Record<string, unknown> | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'Staff account not found.' });
+      return;
+    }
+
+    if (!currentPin || !verifyPin(currentPin, String(row.pin_salt), String(row.pin_hash))) {
+      res.status(401).json({ error: 'Current PIN is incorrect.' });
+      return;
+    }
+
+    const { salt, hash } = hashPin(newPin);
+    const now = getColomboTimestamp();
+    withTransaction(() => {
+      db.prepare(
+        `UPDATE staff SET pin_salt = ?, pin_hash = ?, failed_attempts = 0, locked_until_ms = NULL, updated_at = ? WHERE id = ?`,
+      ).run(salt, hash, now, req.staff!.id);
+
+      // Revoke any other old sessions for this user while keeping current session active
+      db.prepare(`DELETE FROM sessions WHERE staff_id = ? AND token_hash != ?`).run(
+        req.staff!.id,
+        req.staff!.tokenHash,
+      );
+
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'OWN_PIN_CHANGED',
+        entityType: 'staff',
+        entityId: req.staff!.id,
+        after: { selfService: true },
+      });
+    });
+
+    res.json({ ok: true });
+  });
+
   // =========================================================================
   // 2. DASHBOARD TODAY (Colombo Business Day)
   // =========================================================================
@@ -870,6 +941,7 @@ export function createApiRouter(): express.Router {
         opening_qty = 0,
         low_stock_limit = 10,
         is_returnable = false,
+        discount = 0,
       } = req.body ?? {};
 
       const cleanName = String(name || '').trim();
@@ -906,6 +978,21 @@ export function createApiRouter(): express.Router {
       }
       const priceCents = parsedPrice.cents;
       const costCents = parsedCost.cents;
+
+      const parsedDiscount = parseMoneyToCents(discount === '' ? 0 : discount, {
+        allowNull: false,
+        allowNegative: false,
+        fieldName: 'Discount',
+      });
+      if (!parsedDiscount.ok) {
+        res.status(400).json({ error: parsedDiscount.error, code: 'invalid_money', not_posted: true });
+        return;
+      }
+      const discountCents = parsedDiscount.cents ?? 0;
+      if (priceCents !== null && discountCents > priceCents) {
+        res.status(400).json({ error: 'Discount per unit cannot be more than the selling price.', not_posted: true });
+        return;
+      }
 
       if (qtyNum > 0 && costCents === null) {
         res.status(400).json({ error: 'Buying cost is required when adding opening stock.', not_posted: true });
@@ -944,8 +1031,8 @@ export function createApiRouter(): express.Router {
             `INSERT INTO products (
               type_id, sku, name_en, name_ta, sold_by, selling_price_cents,
               default_buying_cost_cents, is_returnable, stock_qty, low_stock_threshold,
-              used_empties_count, damaged_empties_count, is_archived, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)`,
+              used_empties_count, damaged_empties_count, is_archived, created_at, updated_at, discount_cents
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, ?)`,
           ).run(
             typeId,
             cleanSku,
@@ -959,6 +1046,7 @@ export function createApiRouter(): express.Router {
             Math.max(0, Number(low_stock_limit ?? 10) || 10),
             now,
             now,
+            discountCents,
           );
 
           if (qtyNum > 0 && costCents !== null) {
@@ -1033,6 +1121,7 @@ export function createApiRouter(): express.Router {
         buying_price,
         low_stock_limit,
         is_returnable,
+        discount,
       } = req.body ?? {};
 
       const existing = db
@@ -1078,6 +1167,24 @@ export function createApiRouter(): express.Router {
         nextCostCents = parsedCost.cents;
       }
 
+      let nextDiscountCents = Number(existing.discount_cents ?? 0);
+      if (discount !== undefined) {
+        const parsedDiscount = parseMoneyToCents(discount === '' || discount === null ? 0 : discount, {
+          allowNull: false,
+          allowNegative: false,
+          fieldName: 'Discount',
+        });
+        if (!parsedDiscount.ok) {
+          res.status(400).json({ error: parsedDiscount.error, code: 'invalid_money', not_posted: true });
+          return;
+        }
+        nextDiscountCents = parsedDiscount.cents ?? 0;
+      }
+      if (nextPriceCents !== null && nextDiscountCents > nextPriceCents) {
+        res.status(400).json({ error: 'Discount per unit cannot be more than the selling price.', not_posted: true });
+        return;
+      }
+
       const nextLowLimit =
         low_stock_limit !== undefined ? Math.max(0, Number(low_stock_limit) || 0) : Number(existing.low_stock_threshold ?? 10);
       const nextReturnable =
@@ -1088,7 +1195,8 @@ export function createApiRouter(): express.Router {
         db.prepare(
           `UPDATE products
            SET name_en = ?, name_ta = ?, sold_by = ?, selling_price_cents = ?,
-               default_buying_cost_cents = ?, low_stock_threshold = ?, is_returnable = ?, updated_at = ?
+               default_buying_cost_cents = ?, low_stock_threshold = ?, is_returnable = ?, updated_at = ?,
+               discount_cents = ?
            WHERE type_id = ?`,
         ).run(
           nextName,
@@ -1099,6 +1207,7 @@ export function createApiRouter(): express.Router {
           nextLowLimit,
           nextReturnable,
           now,
+          nextDiscountCents,
           String(type_id),
         );
 
@@ -1629,6 +1738,31 @@ export function createApiRouter(): express.Router {
   );
 
   // =========================================================================
+  // DATABASE BACKUPS (nightly at 11:00 PM is automatic; these are for the owner)
+  // =========================================================================
+  router.get('/backup/list', requireAuth, requireRole('owner', 'manager'), (_req: AuthedRequest, res: Response) => {
+    res.json({ backups: listBackups() });
+  });
+
+  router.post('/backup/now', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    try {
+      const info = runBackup('manual');
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'BACKUP_CREATED',
+        entityType: 'backup',
+        entityId: info.file,
+        after: { file: info.file, sizeBytes: info.sizeBytes },
+      });
+      res.status(201).json(info);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Backup failed.' });
+    }
+  });
+
+  // =========================================================================
   // 4. CUSTOMERS & ACCOUNT STATEMENT
   // =========================================================================
   router.get('/customers/list', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -1663,10 +1797,25 @@ export function createApiRouter(): express.Router {
   });
 
   router.post('/customers/create', requireAuth, (req: AuthedRequest, res: Response) => {
-    const { name, name_ta = '', phone = '', address = '', credit_limit = 0 } = req.body ?? {};
+    const { name, name_ta = '', phone = '', address = '', credit_limit = 0, customer_type } = req.body ?? {};
     const cleanName = String(name || '').trim();
     if (!cleanName) {
       res.status(400).json({ error: 'Customer name is required.' });
+      return;
+    }
+    const phoneCheck = normalizePhone(phone);
+    if (!phoneCheck.ok) {
+      res.status(400).json({ error: phoneCheck.error });
+      return;
+    }
+    const cleanAddress = String(address || '').trim();
+    if (!cleanAddress) {
+      res.status(400).json({ error: 'Address is required.' });
+      return;
+    }
+    const cleanType = parseCustomerType(customer_type);
+    if (!cleanType) {
+      res.status(400).json({ error: 'Please mark the customer as Wholesale or Retail.' });
       return;
     }
     const canSetCreditLimit = req.staff!.role === 'owner' || req.staff!.role === 'manager';
@@ -1688,15 +1837,16 @@ export function createApiRouter(): express.Router {
       const id = `CUST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const now = getColomboTimestamp();
       db.prepare(
-        `INSERT INTO customers (id, name, name_ta, phone, address, balance_cents, credit_limit_cents, is_archived, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
+        `INSERT INTO customers (id, name, name_ta, phone, address, balance_cents, credit_limit_cents, customer_type, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?)`,
       ).run(
         id,
         cleanName,
         String(name_ta || '').trim(),
-        String(phone || '').trim(),
-        String(address || '').trim(),
+        phoneCheck.phone,
+        cleanAddress,
         creditLimitCents,
+        cleanType,
         now,
         now,
       );
@@ -1708,7 +1858,7 @@ export function createApiRouter(): express.Router {
         action: 'CUSTOMER_CREATED',
         entityType: 'customer',
         entityId: id,
-        after: { name: cleanName, phone: String(phone || '').trim(), creditLimitCents },
+        after: { name: cleanName, phone: phoneCheck.phone, customerType: cleanType, creditLimitCents },
       });
 
       const fresh = db.prepare(`SELECT * FROM customers WHERE id = ?`).get(id) as Record<string, unknown>;
@@ -1723,7 +1873,7 @@ export function createApiRouter(): express.Router {
     requireAuth,
     requireRole('owner', 'manager'),
     (req: AuthedRequest, res: Response) => {
-      const { customer_id, name, name_ta = '', phone = '', address = '', credit_limit } = req.body ?? {};
+      const { customer_id, name, name_ta = '', phone = '', address = '', credit_limit, customer_type } = req.body ?? {};
       const existing = db
         .prepare(`SELECT * FROM customers WHERE id = ?`)
         .get(String(customer_id || '')) as Record<string, unknown> | undefined;
@@ -1736,6 +1886,26 @@ export function createApiRouter(): express.Router {
       if (!cleanName) {
         res.status(400).json({ error: 'Customer name is required.' });
         return;
+      }
+
+      const phoneCheck = normalizePhone(phone);
+      if (!phoneCheck.ok) {
+        res.status(400).json({ error: phoneCheck.error });
+        return;
+      }
+      const cleanAddress = String(address || '').trim();
+      if (!cleanAddress) {
+        res.status(400).json({ error: 'Address is required.' });
+        return;
+      }
+      let nextType: 'wholesale' | 'retail' = existing.customer_type === 'retail' ? 'retail' : 'wholesale';
+      if (customer_type !== undefined) {
+        const parsedType = parseCustomerType(customer_type);
+        if (!parsedType) {
+          res.status(400).json({ error: 'Customer type must be Wholesale or Retail.' });
+          return;
+        }
+        nextType = parsedType;
       }
 
       let nextCreditCents = Number(existing.credit_limit_cents ?? 0);
@@ -1754,13 +1924,14 @@ export function createApiRouter(): express.Router {
 
       const updated = withTransaction(() => {
         db.prepare(
-          `UPDATE customers SET name = ?, name_ta = ?, phone = ?, address = ?, credit_limit_cents = ?, updated_at = ? WHERE id = ?`,
+          `UPDATE customers SET name = ?, name_ta = ?, phone = ?, address = ?, credit_limit_cents = ?, customer_type = ?, updated_at = ? WHERE id = ?`,
         ).run(
           cleanName,
           String(name_ta || '').trim(),
-          String(phone || '').trim(),
-          String(address || '').trim(),
+          phoneCheck.phone,
+          cleanAddress,
           nextCreditCents,
+          nextType,
           getColomboTimestamp(),
           String(customer_id),
         );
@@ -1773,7 +1944,7 @@ export function createApiRouter(): express.Router {
           entityType: 'customer',
           entityId: String(customer_id),
           before: { name: existing.name, phone: existing.phone, creditLimitCents: existing.credit_limit_cents },
-          after: { name: cleanName, phone: String(phone || '').trim(), creditLimitCents: nextCreditCents },
+          after: { name: cleanName, phone: phoneCheck.phone, customerType: nextType, creditLimitCents: nextCreditCents },
         });
 
         const fresh = db.prepare(`SELECT * FROM customers WHERE id = ?`).get(String(customer_id)) as Record<string, unknown>;
@@ -2073,6 +2244,14 @@ export function createApiRouter(): express.Router {
 
     try {
       const responsePayload = withTransaction(() => {
+        if (String(customer_id) === 'CUST-WALKIN') {
+          const nowTs = getColomboTimestamp();
+          db.prepare(
+            `INSERT OR IGNORE INTO customers (id, name, name_ta, phone, address, credit_limit_cents, balance_cents, customer_type, is_archived, created_at, updated_at)
+             VALUES ('CUST-WALKIN', 'Walk-in Cash Customer', 'நேரடி ரொக்க வாடிக்கையாளர்', '', '', 0, 0, 'retail', 0, ?, ?)`,
+          ).run(nowTs, nowTs);
+        }
+
         const cust = db
           .prepare(`SELECT * FROM customers WHERE id = ?`)
           .get(String(customer_id)) as Record<string, unknown> | undefined;
@@ -2207,6 +2386,13 @@ export function createApiRouter(): express.Router {
 
         const projectedInvoiceTotalCents = projectedSubtotalCents - discountCents;
         const previousDebtCents = Math.max(0, priorBalanceCents);
+
+        if (String(customer_id) === 'CUST-WALKIN' && tenderedCents < projectedInvoiceTotalCents) {
+          throw Object.assign(
+            new Error('Walk-in cash customers must pay the full bill amount.'),
+            { statusCode: 400, notPosted: true },
+          );
+        }
 
         // STRICT Phase 1B Bank Transfer excess block (checked before any DB writes)
         if (dbMethod === 'bank_transfer' && tenderedCents > projectedInvoiceTotalCents + previousDebtCents) {
@@ -3788,35 +3974,135 @@ export function createApiRouter(): express.Router {
     res.json(rows.map(mapAuditRow));
   });
 
-  router.get('/backup/download', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
-    const today = getColomboBusinessDate();
-    const tmpFile = path.join(os.tmpdir(), `wbm-backup-${crypto.randomUUID()}.db`);
-    try {
-      const escaped = tmpFile.replace(/'/g, "''");
-      db.exec(`VACUUM INTO '${escaped}'`);
+  // =========================================================================
+  // 9. STAFF SETUP / RESTORE REQUESTS (Cashier -> Manager/Owner)
+  // =========================================================================
+  router.get('/setup-requests', requireAuth, (req: AuthedRequest, res: Response) => {
+    const showAll = req.query.all === 'true';
+    const rows = showAll
+      ? (db
+          .prepare(`SELECT * FROM setup_requests ORDER BY created_at DESC LIMIT 50`)
+          .all() as Array<Record<string, unknown>>)
+      : (db
+          .prepare(`SELECT * FROM setup_requests WHERE status = 'pending' ORDER BY created_at DESC`)
+          .all() as Array<Record<string, unknown>>);
+    res.json(rows);
+  });
+
+  router.post('/setup-requests', requireAuth, (req: AuthedRequest, res: Response) => {
+    const slotKey = String(req.body?.slot_key || '').trim();
+    const productName = String(req.body?.product_name || '').trim();
+    const requestType = ['setup', 'restore', 'restock'].includes(String(req.body?.request_type))
+      ? String(req.body.request_type)
+      : 'setup';
+    const note = String(req.body?.note || '').trim();
+
+    if (!slotKey || !productName) {
+      res.status(400).json({ error: 'slot_key and product_name are required.' });
+      return;
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT * FROM setup_requests WHERE slot_key = ? AND request_type = ? AND status = 'pending' LIMIT 1`,
+      )
+      .get(slotKey, requestType) as Record<string, unknown> | undefined;
+
+    if (existing) {
+      res.status(200).json({ alreadyRequested: true, request: existing });
+      return;
+    }
+
+    const id = `REQ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const now = getColomboTimestamp();
+    withTransaction(() => {
+      db.prepare(
+        `INSERT INTO setup_requests (id, slot_key, product_name, request_type, note, requested_by_id, requested_by_name, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      ).run(id, slotKey, productName, requestType, note, req.staff!.id, req.staff!.name, now);
+
       writeAuditLog({
         actorId: req.staff!.id,
         actorName: req.staff!.name,
         actorRole: req.staff!.role,
-        action: 'DB_BACKUP_DOWNLOADED',
-        entityType: 'system',
-        entityId: 'database',
-        after: { filename: `wholesale-billing-backup-${today}.db` },
+        action: 'SETUP_REQUEST_CREATED',
+        entityType: 'setup_request',
+        entityId: id,
+        after: { slotKey, productName, requestType },
       });
-      res.download(tmpFile, `wholesale-billing-backup-${today}.db`, () => {
+    });
+
+    const created = db.prepare(`SELECT * FROM setup_requests WHERE id = ?`).get(id);
+    res.status(201).json({ alreadyRequested: false, request: created });
+  });
+
+  router.post(
+    '/setup-requests/:id/resolve',
+    requireAuth,
+    requireRole('owner', 'manager'),
+    (req: AuthedRequest, res: Response) => {
+      const id = String(req.params.id);
+      const nextStatus = req.body?.status === 'dismissed' ? 'dismissed' : 'resolved';
+      const existing = db
+        .prepare(`SELECT * FROM setup_requests WHERE id = ?`)
+        .get(id) as Record<string, unknown> | undefined;
+
+      if (!existing) {
+        res.status(404).json({ error: 'Setup request not found.' });
+        return;
+      }
+
+      const now = getColomboTimestamp();
+      withTransaction(() => {
+        db.prepare(
+          `UPDATE setup_requests SET status = ?, resolved_by_name = ?, resolved_at = ? WHERE id = ?`,
+        ).run(nextStatus, req.staff!.name, now, id);
+
+        writeAuditLog({
+          actorId: req.staff!.id,
+          actorName: req.staff!.name,
+          actorRole: req.staff!.role,
+          action: 'SETUP_REQUEST_RESOLVED',
+          entityType: 'setup_request',
+          entityId: id,
+          after: { status: nextStatus, slotKey: existing.slot_key },
+        });
+      });
+
+      const updated = db.prepare(`SELECT * FROM setup_requests WHERE id = ?`).get(id);
+      res.json(updated);
+    },
+  );
+
+  // One-click safe SQLite database backup download (Owner only)
+  router.get('/admin/backup', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const today = getColomboBusinessDate();
+    const filename = `wholesale-billing-${today}.db`;
+    const tmpFile = path.join(os.tmpdir(), `wb-backup-${crypto.randomUUID()}.db`);
+    try {
+      createDatabaseBackup(tmpFile);
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'DATABASE_BACKUP_DOWNLOADED',
+        entityType: 'system',
+        entityId: filename,
+      });
+      res.download(tmpFile, filename, () => {
         try {
           if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
         } catch {
-          // ignore cleanup failure
+          // ignore cleanup error
         }
       });
-    } catch (err: any) {
+    } catch (err) {
       try {
         if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
       } catch {
-        // ignore
+        // ignore cleanup error
       }
-      res.status(500).json({ error: err?.message || 'Failed to create database backup.' });
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create backup' });
     }
   });
 

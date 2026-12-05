@@ -221,6 +221,20 @@ export function initDatabase(): void {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS setup_requests (
+      id TEXT PRIMARY KEY,
+      slot_key TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      request_type TEXT NOT NULL DEFAULT 'setup' CHECK(request_type IN ('setup', 'restore', 'restock')),
+      note TEXT NOT NULL DEFAULT '',
+      requested_by_id TEXT NOT NULL,
+      requested_by_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'resolved', 'dismissed')),
+      resolved_by_name TEXT,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS audit_log (
       id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,
@@ -261,6 +275,8 @@ export function initDatabase(): void {
   safeAlter(`ALTER TABLE stock_batches ADD COLUMN batch_number INTEGER NOT NULL DEFAULT 1`);
   safeAlter(`ALTER TABLE stock_batches ADD COLUMN selling_price_cents INTEGER NOT NULL DEFAULT 0`);
   safeAlter(`ALTER TABLE customers ADD COLUMN credit_limit_cents INTEGER NOT NULL DEFAULT 0`);
+  safeAlter(`ALTER TABLE customers ADD COLUMN customer_type TEXT NOT NULL DEFAULT 'wholesale'`);
+  safeAlter(`ALTER TABLE products ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0`);
 }
 
 export function getNextBatchNumber(productTypeId: string): number {
@@ -794,7 +810,7 @@ export function seedDisposableTrialScenario(): {
         id: 'CUST-001',
         name: 'Murugan Stores',
         nameTa: 'முருகன் ஸ்டோர்ஸ்',
-        phone: '077-412-8890',
+        phone: '0774128890',
         address: 'Hospital Road, Jaffna',
         balanceCents: 50000, // Rs. 500.00 prior debt (matches Phase 1B gate example!)
         cans: [
@@ -806,7 +822,7 @@ export function seedDisposableTrialScenario(): {
         id: 'CUST-002',
         name: 'Nallur Bakery & Tea',
         nameTa: 'நல்லூர் பேக்கரி & தேநீர் கடை',
-        phone: '071-890-2214',
+        phone: '0718902214',
         address: 'Point Pedro Road, Nallur',
         balanceCents: 10000, // Rs. 100.00 prior debt (matches Phase 1B gate example 2!)
         cans: [{ typeId: 'PRD-19L-FILLED', qty: 3 }],
@@ -815,7 +831,7 @@ export function seedDisposableTrialScenario(): {
         id: 'CUST-003',
         name: 'Central Traders Wholesale',
         nameTa: 'சென்ட்ரல் டிரேடர்ஸ்',
-        phone: '076-331-9045',
+        phone: '0763319045',
         address: 'Stanley Road, Jaffna',
         balanceCents: 0,
         cans: [],
@@ -846,7 +862,7 @@ export function seedDisposableTrialScenario(): {
       customerId: 'CUST-003',
       customerName: 'Central Traders Wholesale',
       customerNameTa: 'சென்ட்ரல் டிரேடர்ஸ்',
-      customerPhone: '076-331-9045',
+      customerPhone: '0763319045',
       customerAddress: 'Stanley Road, Jaffna',
       staffId: 'STF-MGR',
       staffName: 'Kavitha Selvam',
@@ -946,3 +962,14 @@ export function seedDisposableTrialScenario(): {
     };
   });
 }
+
+export function createDatabaseBackup(targetPath: string): void {
+  const resolved = path.resolve(targetPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (fs.existsSync(resolved)) {
+    fs.unlinkSync(resolved);
+  }
+  const escaped = resolved.replace(/'/g, "''");
+  db.exec(`VACUUM INTO '${escaped}';`);
+}
+

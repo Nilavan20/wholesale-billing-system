@@ -101,8 +101,24 @@ export function PrintInvoiceModal({
   onRetry?: () => void;
 }) {
   const { lang, showToast } = useApp();
-  const [format, setFormat] = useState<'a4' | 'thermal'>(initialFormat);
-  const [docLang, setDocLang] = useState<'en' | 'ta'>(lang);
+  const [format, setFormat] = useState<'a4' | 'thermal'>(() => {
+    try {
+      const saved = localStorage.getItem('wb_print_format');
+      if (saved === 'a4' || saved === 'thermal') return saved;
+    } catch {
+      // ignore
+    }
+    return initialFormat;
+  });
+  const [docLang, setDocLang] = useState<'en' | 'ta'>(() => {
+    try {
+      const saved = localStorage.getItem('wb_print_lang');
+      if (saved === 'en' || saved === 'ta') return saved;
+    } catch {
+      // ignore
+    }
+    return lang;
+  });
   const [downloading, setDownloading] = useState(false);
 
   const isTa = docLang === 'ta';
@@ -208,7 +224,7 @@ export function PrintInvoiceModal({
                 className={docLang === 'ta' ? 'active' : ''}
                 onClick={() => setDocLang('ta')}
               >
-                தமிழ்
+                {lang === 'ta' ? 'தமிழ்' : 'Tamil'}
               </button>
             </div>
 

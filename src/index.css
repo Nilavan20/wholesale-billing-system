@@ -405,33 +405,36 @@
   flex-direction: column;
   flex-shrink: 0;
   z-index: 40;
+  overflow: hidden;
   transition: width 0.2s ease, min-width 0.2s ease, transform 0.2s ease;
 }
 
-.wbm-layout.sidebar-collapsed .wbm-sidebar {
-  width: 76px;
-  min-width: 76px;
-  max-width: 76px;
-}
+@media (min-width: 769px) {
+  .wbm-layout.sidebar-collapsed .wbm-sidebar {
+    width: 76px;
+    min-width: 76px;
+    max-width: 76px;
+  }
 
-.wbm-layout.sidebar-collapsed .wbm-nav-section-title,
-.wbm-layout.sidebar-collapsed .wbm-nav-label,
-.wbm-layout.sidebar-collapsed .wbm-db-status,
-.wbm-layout.sidebar-collapsed .wbm-app-version {
-  display: none;
-}
+  .wbm-layout.sidebar-collapsed .wbm-nav-section-title,
+  .wbm-layout.sidebar-collapsed .wbm-nav-label,
+  .wbm-layout.sidebar-collapsed .wbm-db-status,
+  .wbm-layout.sidebar-collapsed .wbm-app-version {
+    display: none;
+  }
 
-.wbm-layout.sidebar-collapsed .wbm-nav-item {
-  justify-content: center;
-  padding: 12px 10px;
-}
+  .wbm-layout.sidebar-collapsed .wbm-nav-item {
+    justify-content: center;
+    padding: 12px 10px;
+  }
 
-.wbm-layout.sidebar-collapsed .wbm-sidebar-tools {
-  flex-direction: column;
-}
+  .wbm-layout.sidebar-collapsed .wbm-sidebar-tools {
+    flex-direction: column;
+  }
 
-.wbm-layout.sidebar-collapsed .wbm-tool-btn span {
-  display: none;
+  .wbm-layout.sidebar-collapsed .wbm-tool-btn span {
+    display: none;
+  }
 }
 
 .wbm-menu-toggle {
@@ -447,6 +450,7 @@
   font-size: 16px;
   font-weight: 800;
   cursor: pointer;
+  flex-shrink: 0;
   transition: background 0.15s ease;
 }
 
@@ -454,11 +458,27 @@
   background: #E2E8F0;
 }
 
+.wbm-mobile-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1E293B;
+  color: #F8FAFC;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .wbm-sidebar-backdrop {
   display: none;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 768px) {
   .wbm-sidebar {
     position: fixed;
     left: 0;
@@ -476,9 +496,6 @@
     inset: 0;
     background: rgba(15, 23, 42, 0.45);
     z-index: 35;
-  }
-  .wbm-topbar {
-    padding: 0 12px;
   }
 }
 
@@ -658,6 +675,7 @@
 
 /* Topbar */
 .wbm-topbar {
+  position: relative;
   height: 56px;
   min-height: 56px;
   max-height: 56px;
@@ -670,7 +688,7 @@
   gap: 16px;
   flex-shrink: 0;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-  z-index: 30;
+  z-index: 45;
 }
 
 .wbm-topbar-left {
@@ -2325,8 +2343,9 @@
 .stock-layout {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 14px;
   overflow: hidden;
   height: 100%;
@@ -2346,7 +2365,9 @@
 .customer-picker-card {
   height: 100%;
   max-height: 100%;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px;
   margin: 0;
   border-radius: 20px;
@@ -2355,6 +2376,8 @@
 .amount-card {
   height: 100%;
   max-height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -4206,10 +4229,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   background: #f8fafc;
   border: 2px solid #cbd5e1;
   border-radius: 14px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   transition: all 0.15s ease;
 }
 .large-cash-box:focus-within {
@@ -4229,13 +4255,14 @@
 }
 .large-cash-box input {
   flex: 1;
+  width: 100%;
   border: none;
   background: transparent;
   outline: none;
   font-size: 24px;
   font-weight: 900;
   color: #0f172a;
-  min-width: 60px;
+  min-width: 0;
 }
 .large-cash-box.mini-box input {
   font-size: 18px;
@@ -4633,10 +4660,16 @@
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.btn-modify-large:hover {
+.btn-modify-large:hover:not(:disabled) {
   background: #1d4ed8;
   transform: translateY(-1px);
   box-shadow: 0 5px 14px rgba(37, 99, 235, 0.38);
+}
+.btn-modify-large:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 .btn-modify-large.active {
   background: #64748b;
@@ -4719,10 +4752,12 @@
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
 input[type="number"] {
   -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 /* PDF Preview Sheet & Toolbar */

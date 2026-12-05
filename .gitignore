@@ -57,3 +57,6 @@ data/*.db-shm
 # IDE files
 .vscode/
 .idea/
+
+# Nightly database backups (contain shop data)
+backups/

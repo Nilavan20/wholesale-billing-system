@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { api, ApiError } from './services/api';
 import { hydratePendingOperations, resetPendingCacheOnLogout } from './services/operations';
@@ -6,15 +6,19 @@ import type { Role, Screen, ShopDetailsConfig } from './types';
 import { Shell } from './components/Shell';
 import { Icon } from './components/Icon';
 import { Login } from './pages/Login';
-import { Home } from './pages/Home';
-import { Sale } from './pages/Sale';
-import { Stock } from './pages/Stock';
-import { Payments } from './pages/Payments';
-import { Customers } from './pages/Customers';
-import { Reports } from './pages/Reports';
-import { AuditLogPage, ShopDetailsPage, StaffPage } from './pages/AdminPages';
 
-const INACTIVITY_LOCK_MS = 10 * 60 * 1000; // 10 minutes
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
+const Sale = lazy(() => import('./pages/Sale').then((m) => ({ default: m.Sale })));
+const Stock = lazy(() => import('./pages/Stock').then((m) => ({ default: m.Stock })));
+const Payments = lazy(() => import('./pages/Payments').then((m) => ({ default: m.Payments })));
+const Customers = lazy(() => import('./pages/Customers').then((m) => ({ default: m.Customers })));
+const Reports = lazy(() => import('./pages/Reports').then((m) => ({ default: m.Reports })));
+const AuditLogPage = lazy(() => import('./pages/AdminPages').then((m) => ({ default: m.AuditLogPage })));
+const SettingsPage = lazy(() => import('./pages/AdminPages').then((m) => ({ default: m.SettingsPage })));
+const ShopDetailsPage = lazy(() => import('./pages/AdminPages').then((m) => ({ default: m.ShopDetailsPage })));
+const StaffPage = lazy(() => import('./pages/AdminPages').then((m) => ({ default: m.StaffPage })));
+
+const DEFAULT_LOCK_MINUTES = 10;
 
 interface SessionState {
   token: string;
@@ -37,19 +41,48 @@ function PinLockOverlay({
 }) {
   const { t, lang } = useApp();
   const [pin, setPin] = useState('');
+  const [pinFocused, setPinFocused] = useState(false);
+  const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const pinInputRef = useRef<HTMLInputElement>(null);
+
+  const focusPinInput = () => {
+    requestAnimationFrame(() => {
+      pinInputRef.current?.focus();
+    });
+  };
+
+  useEffect(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    focusPinInput();
+  }, []);
 
   // Keyboard navigation support for lock screen
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
       if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        setError('');
         setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
+        focusPinInput();
       } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        setError('');
         setPin((prev) => prev.slice(0, -1));
+        focusPinInput();
       } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setError('');
         setPin('');
+        focusPinInput();
       } else if (e.key === 'Enter') {
+        e.preventDefault();
         if (pin.length >= 4 && !checking) {
           verify();
         }
@@ -69,6 +102,7 @@ function PinLockOverlay({
       onUnlocked();
     } catch (err) {
       setPin('');
+      focusPinInput();
       if (
         err instanceof ApiError &&
         (err.status === 423 ||
@@ -91,7 +125,7 @@ function PinLockOverlay({
 
   return (
     <div className="pin-lock-overlay" role="dialog" aria-modal="true" aria-label="Screen locked">
-      <div className="pin-lock-card" style={{ maxWidth: 440, width: '100%', borderRadius: 16 }}>
+      <div className="pin-lock-card" style={{ maxWidth: 440, width: '100%', borderRadius: 20 }}>
         <div style={{ textAlign: 'center', marginBottom: 16 }}>
           <div style={{ color: '#64748B', fontSize: 13, fontWeight: 800, marginBottom: 8, letterSpacing: '0.04em' }}>
             💧 {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர்' : 'WATER BUSINESS MANAGER'}
@@ -125,10 +159,84 @@ function PinLockOverlay({
           </p>
         </div>
 
-        <div className="pin-dots" aria-label={`${pin.length} digits entered`}>
-          {Array.from({ length: 6 }, (_, i) => (
-            <i key={i} className={i < pin.length ? 'filled' : ''} />
-          ))}
+        <div
+          onClick={() => pinInputRef.current?.focus()}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            background: pinFocused ? '#FFFFFF' : '#F8FAFC',
+            border: error
+              ? '1.5px solid #DC2626'
+              : pinFocused
+                ? '1.5px solid #0284C7'
+                : '1.5px solid #CBD5E1',
+            boxShadow: error
+              ? '0 0 0 3px rgba(220, 38, 38, 0.1)'
+              : pinFocused
+                ? '0 0 0 3px rgba(2, 132, 199, 0.12)'
+                : 'none',
+            borderRadius: 14,
+            padding: '10px 14px',
+            marginBottom: 14,
+            cursor: 'text',
+            transition: 'all 0.15s ease',
+          }}
+        >
+          <input
+            ref={pinInputRef}
+            autoFocus
+            type={showPin ? 'text' : 'password'}
+            inputMode="numeric"
+            value={pin}
+            onFocus={() => setPinFocused(true)}
+            onBlur={() => setPinFocused(false)}
+            onChange={(e) => {
+              if (error) setError('');
+              setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && pin.length >= 4 && !checking) {
+                e.preventDefault();
+                verify();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setPin('');
+                setError('');
+              }
+            }}
+            placeholder={lang === 'ta' ? 'PIN எண் உள்ளிடுக' : 'Enter PIN (4-8 digits)'}
+            style={{
+              flex: 1,
+              width: '100%',
+              minWidth: 0,
+              border: 'none',
+              background: 'transparent',
+              fontSize: 18,
+              fontWeight: 700,
+              letterSpacing: showPin ? '2px' : '6px',
+              color: '#0F172A',
+              outline: 'none',
+            }}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowPin(!showPin);
+              focusPinInput();
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#64748B',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+              padding: '4px 8px',
+            }}
+          >
+            {showPin ? (lang === 'ta' ? 'மறை' : 'Hide') : lang === 'ta' ? 'காட்டு' : 'Show'}
+          </button>
         </div>
 
         <div className="keypad">
@@ -136,21 +244,44 @@ function PinLockOverlay({
             <button
               type="button"
               key={n}
-              onClick={() => pin.length < 8 && setPin(pin + String(n))}
+              onClick={() => {
+                if (error) setError('');
+                if (pin.length < 8) setPin(pin + String(n));
+                focusPinInput();
+              }}
             >
               {n}
             </button>
           ))}
-          <button type="button" className="key-action" onClick={() => setPin('')}>
+          <button
+            type="button"
+            className="key-action"
+            onClick={() => {
+              setError('');
+              setPin('');
+              focusPinInput();
+            }}
+          >
             {t('clear')}
           </button>
-          <button type="button" onClick={() => pin.length < 8 && setPin(pin + '0')}>
+          <button
+            type="button"
+            onClick={() => {
+              if (error) setError('');
+              if (pin.length < 8) setPin(pin + '0');
+              focusPinInput();
+            }}
+          >
             0
           </button>
           <button
             type="button"
             className="key-action"
-            onClick={() => setPin(pin.slice(0, -1))}
+            onClick={() => {
+              if (error) setError('');
+              setPin((prev) => prev.slice(0, -1));
+              focusPinInput();
+            }}
           >
             ⌫
           </button>
@@ -208,7 +339,28 @@ function AuthenticatedApp({
   const [screen, setScreenState] = useState<Screen>('home');
   const [locked, setLocked] = useState(false);
   const [shop, setShop] = useState<ShopDetailsConfig | null>(null);
+  const [lockMinutes, setLockMinutes] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('wb_lock_minutes');
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_LOCK_MINUTES;
+  });
   const idleTimerRef = useRef<number | null>(null);
+
+  const handleLockMinutesChange = useCallback((minutes: number) => {
+    setLockMinutes(minutes);
+    try {
+      localStorage.setItem('wb_lock_minutes', String(minutes));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     hydratePendingOperations(session.id);
@@ -220,10 +372,11 @@ function AuthenticatedApp({
 
   const resetIdleTimer = useCallback(() => {
     if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+    if (lockMinutes <= 0) return;
     idleTimerRef.current = window.setTimeout(() => {
       setLocked(true);
-    }, INACTIVITY_LOCK_MS);
-  }, []);
+    }, lockMinutes * 60 * 1000);
+  }, [lockMinutes]);
 
   useEffect(() => {
     resetIdleTimer();
@@ -248,10 +401,16 @@ function AuthenticatedApp({
     [session.role],
   );
 
-  // Global Alt+1..4 keyboard shortcuts for fast terminal navigation
+  // Global Alt+1..4 navigation & Ctrl+L instant lock shortcuts
   useEffect(() => {
     const onShortcut = (e: KeyboardEvent) => {
-      if (locked || !e.altKey || e.ctrlKey || e.metaKey) return;
+      if (locked) return;
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setLocked(true);
+        return;
+      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === '1') {
         e.preventDefault();
         setScreen('sale');
@@ -290,27 +449,44 @@ function AuthenticatedApp({
         onLogout={logout}
         goHome={goHome}
       >
-        {screen === 'home' ? (
-          <Home setScreen={setScreen} token={session.token} role={session.role} />
-        ) : screen === 'sale' ? (
-          <Sale token={session.token} role={session.role} onGoHome={goHome} />
-        ) : screen === 'stock' ? (
-          <Stock token={session.token} role={session.role} onGoHome={goHome} />
-        ) : screen === 'payments' ? (
-          <Payments token={session.token} role={session.role} onGoHome={goHome} />
-        ) : screen === 'customers' ? (
-          <Customers token={session.token} role={session.role} onGoHome={goHome} />
-        ) : screen === 'reports' ? (
-          <Reports role={session.role} token={session.token} onGoHome={goHome} />
-        ) : screen === 'staff' && session.role === 'owner' ? (
-          <StaffPage token={session.token} />
-        ) : screen === 'shop' && session.role === 'owner' ? (
-          <ShopDetailsPage token={session.token} onShopUpdated={setShop} />
-        ) : screen === 'audit' && session.role === 'owner' ? (
-          <AuditLogPage token={session.token} />
-        ) : (
-          <Home setScreen={setScreen} token={session.token} role={session.role} />
-        )}
+        <Suspense
+          fallback={
+            <div style={{ padding: 32, textAlign: 'center', color: '#64748B', fontWeight: 700 }}>
+              {lang === 'ta' ? 'ஏற்றப்படுகிறது...' : 'Loading...'}
+            </div>
+          }
+        >
+          {screen === 'home' ? (
+            <Home setScreen={setScreen} token={session.token} role={session.role} />
+          ) : screen === 'sale' ? (
+            <Sale token={session.token} role={session.role} onGoHome={goHome} />
+          ) : screen === 'stock' ? (
+            <Stock token={session.token} role={session.role} onGoHome={goHome} />
+          ) : screen === 'payments' ? (
+            <Payments token={session.token} role={session.role} onGoHome={goHome} />
+          ) : screen === 'customers' ? (
+            <Customers token={session.token} role={session.role} onGoHome={goHome} />
+          ) : screen === 'reports' ? (
+            <Reports role={session.role} token={session.token} onGoHome={goHome} />
+          ) : screen === 'staff' && session.role === 'owner' ? (
+            <StaffPage token={session.token} />
+          ) : screen === 'shop' && session.role === 'owner' ? (
+            <ShopDetailsPage token={session.token} onShopUpdated={setShop} />
+          ) : screen === 'audit' && session.role === 'owner' ? (
+            <AuditLogPage token={session.token} />
+          ) : screen === 'settings' ? (
+            <SettingsPage
+              token={session.token}
+              role={session.role}
+              staffName={session.name}
+              lockMinutes={lockMinutes}
+              onLockMinutesChange={handleLockMinutesChange}
+              onLockNow={() => setLocked(true)}
+            />
+          ) : (
+            <Home setScreen={setScreen} token={session.token} role={session.role} />
+          )}
+        </Suspense>
       </Shell>
 
       {/* Lock overlay renders above Shell WITHOUT unmounting active drafts */}

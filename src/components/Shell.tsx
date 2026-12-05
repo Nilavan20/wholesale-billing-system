@@ -52,11 +52,18 @@ export function Shell({
     const timer = window.setInterval(checkHealth, 30000);
     window.addEventListener('online', checkHealth);
     window.addEventListener('offline', checkHealth);
+    const onResize = () => {
+      if (window.innerWidth > 768) {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('online', checkHealth);
       window.removeEventListener('offline', checkHealth);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
 
@@ -75,6 +82,7 @@ export function Shell({
     { id: 'staff', icon: 'shield', label: 'Staff Management', labelTa: 'பணியாளர் மேலாண்மை', ownerOnly: true },
     { id: 'shop', icon: 'store', label: 'Business Profile', labelTa: 'வணிக விவரங்கள்', ownerOnly: true },
     { id: 'audit', icon: 'receipt', label: 'Activity Log', labelTa: 'செயல்பாட்டுப் பதிவு', ownerOnly: true },
+    { id: 'settings', icon: 'lock', label: 'Settings & Security', labelTa: 'அமைப்புகள் & பாதுகாப்பு' },
   ];
 
   const roleLabelsTa: Record<Role, string> = {
@@ -102,7 +110,7 @@ export function Shell({
       {/* 1. Left Sidebar Navigation */}
       <aside className="wbm-sidebar">
         {/* Sidebar Brand Header */}
-        <div className="wbm-sidebar-header">
+        <div className="wbm-sidebar-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <button
             type="button"
             className="wbm-brand-btn"
@@ -114,6 +122,16 @@ export function Shell({
           >
             <Logo shopName={shopName} light={true} compact={sidebarCollapsed} />
           </button>
+          {mobileMenuOpen && (
+            <button
+              type="button"
+              className="wbm-mobile-close"
+              aria-label={lang === 'ta' ? 'பட்டியலை மூடு' : 'Close menu'}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              ✕
+            </button>
+          )}
         </div>
 
         {/* Sidebar Nav Items */}
@@ -191,7 +209,7 @@ export function Shell({
               aria-label={t('toggleSidebar')}
               title={t('toggleSidebar')}
               onClick={() => {
-                if (typeof window !== 'undefined' && window.innerWidth <= 960) {
+                if (typeof window !== 'undefined' && window.innerWidth <= 768) {
                   setMobileMenuOpen((prev) => !prev);
                 } else {
                   setSidebarCollapsed((prev) => !prev);

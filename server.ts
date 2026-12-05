@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { initDatabase } from './src/server/db.ts';
+import { startBackupScheduler } from './src/server/backup.ts';
 import { createApiRouter } from './src/server/routes.ts';
+import { createAliveHandler } from './src/server/exitOnClose.ts';
 
 async function startServer(): Promise<void> {
   const isProd = process.env.NODE_ENV === 'production';
@@ -14,6 +16,7 @@ async function startServer(): Promise<void> {
   }
 
   initDatabase();
+  startBackupScheduler();
 
   const app = express();
   app.disable('x-powered-by');
@@ -22,6 +25,16 @@ async function startServer(): Promise<void> {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'wholesale-water-billing' });
   });
+
+  // The desktop launcher sets EXIT_ON_CLOSE=1. Otherwise 204 tells the page not to retry.
+  app.get(
+    '/api/alive',
+    process.env.EXIT_ON_CLOSE === '1'
+      ? createAliveHandler(() => process.exit(0))
+      : (_req, res) => {
+          res.status(204).end();
+        },
+  );
 
   app.use('/api', createApiRouter());
 

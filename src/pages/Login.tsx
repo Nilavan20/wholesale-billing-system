@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api, ApiError, type AuthStatusResponse } from '../services/api';
 import type { IconName, Role, StaffUser } from '../types';
@@ -28,9 +28,17 @@ export function Login({
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [selectedStaff, setSelectedStaff] = useState<StaffUser | null>(null);
   const [pin, setPin] = useState('');
+  const [pinFocused, setPinFocused] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const pinInputRef = useRef<HTMLInputElement>(null);
+
+  const focusPinInput = () => {
+    requestAnimationFrame(() => {
+      pinInputRef.current?.focus();
+    });
+  };
 
   // First-Run Owner Setup state
   const [setupMode, setSetupMode] = useState<'trial' | 'custom'>('trial');
@@ -52,11 +60,17 @@ export function Login({
         return;
       }
       if (/^[0-9]$/.test(e.key)) {
+        setError('');
         setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
+        focusPinInput();
       } else if (e.key === 'Backspace') {
+        setError('');
         setPin((prev) => prev.slice(0, -1));
+        focusPinInput();
       } else if (e.key === 'Escape') {
+        setError('');
         setPin('');
+        focusPinInput();
       } else if (e.key === 'Enter') {
         if (selectedStaff && pin.length >= 4 && !loading) {
           submitPinLogin();
@@ -75,6 +89,9 @@ export function Login({
       setStatus(data);
       const activeStaff = data.staff.filter((s) => s.is_active);
       setSelectedStaff((curr) => activeStaff.find((s) => s.id === curr?.id) ?? activeStaff[0] ?? null);
+      if (data.initialized && activeStaff.length > 0) {
+        focusPinInput();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not reach shop server');
     } finally {
@@ -104,6 +121,7 @@ export function Login({
       });
     } catch (e) {
       setPin('');
+      focusPinInput();
       if (e instanceof ApiError && (e.status === 423 || e.code === 'account_locked')) {
         setError(
           lang === 'ta'
@@ -310,7 +328,7 @@ export function Login({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
+                gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
                 background: '#F1F5F9',
                 borderRadius: 12,
                 padding: 4,
@@ -374,7 +392,7 @@ export function Login({
                   <ul style={{ margin: '6px 0 0 18px', padding: 0, color: '#15803D', fontSize: 13, lineHeight: 1.6 }}>
                     <li>{lang === 'ta' ? '500ml, 1L, 1.5L, 5L & 19L கேன் பொருட்கள்' : '500ml, 1L, 1.5L, 5L & 19L Bottled Water'}</li>
                     <li>{lang === 'ta' ? 'மாதிரி வாடிக்கையாளர்கள் மற்றும் இருப்பு நிலவரங்கள்' : 'Sample wholesale customer accounts & stock'}</li>
-                    <li>{lang === 'ta' ? '3 பணியாளர் கணக்குகள் (Owner: 1234, Manager: 2345, Staff: 3456)' : '3 Staff Roles (Owner: 1234, Manager: 2345, Staff: 3456)'}</li>
+                    <li>{lang === 'ta' ? '3 பணியாளர் கணக்குகள் (உரிமையாளர், மேலாளர், பணியாளர்)' : '3 Staff Roles (Owner, Manager, Cashier)'}</li>
                   </ul>
                 </div>
 
@@ -566,6 +584,7 @@ export function Login({
                       setPin('');
                       setError('');
                       speak(staff.name, staff.name_ta || staff.name);
+                      focusPinInput();
                     }}
                     style={{
                       display: 'flex',
@@ -614,6 +633,8 @@ export function Login({
               })}
             </div>
 
+            {/* PIN Display Input */}
+            <div style={{ marginBottom: 16 }}>
             {/* Quick Demo Credentials Helpers (If in Trial Mode) */}
             {status.trialMode && (
               <div
@@ -634,9 +655,9 @@ export function Login({
                 </span>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {[
-                    { role: 'owner', pin: '1234', labelEn: 'Owner: 1234', labelTa: 'உரிமையாளர்: 1234' },
-                    { role: 'manager', pin: '2345', labelEn: 'Mgr: 2345', labelTa: 'மேலாளர்: 2345' },
-                    { role: 'employee', pin: '3456', labelEn: 'Staff: 3456', labelTa: 'பணியாளர்: 3456' },
+                    { role: 'owner', pin: '1234', label: 'Owner: 1234' },
+                    { role: 'manager', pin: '2345', label: 'Mgr: 2345' },
+                    { role: 'employee', pin: '3456', label: 'Staff: 3456' },
                   ].map((demo) => (
                     <button
                       key={demo.role}
@@ -661,34 +682,65 @@ export function Login({
                         cursor: 'pointer',
                       }}
                     >
-                      {lang === 'ta' ? demo.labelTa : demo.labelEn}
+                      {demo.label}
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* PIN Display Input */}
-            <div style={{ marginBottom: 16 }}>
               <div
+                onClick={() => pinInputRef.current?.focus()}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  background: '#F8FAFC',
-                  border: '1px solid #CBD5E1',
+                  background: pinFocused ? '#FFFFFF' : '#F8FAFC',
+                  border: error
+                    ? '1.5px solid #DC2626'
+                    : pinFocused
+                    ? '1.5px solid #0284C7'
+                    : '1.5px solid #CBD5E1',
+                  boxShadow: error
+                    ? '0 0 0 3px rgba(220, 38, 38, 0.1)'
+                    : pinFocused
+                    ? '0 0 0 3px rgba(2, 132, 199, 0.12)'
+                    : 'none',
                   borderRadius: 14,
-                  padding: '8px 14px',
+                  padding: '10px 14px',
+                  cursor: 'text',
+                  transition: 'all 0.15s ease',
                 }}
               >
                 <input
+                  ref={pinInputRef}
+                  autoFocus
                   type={showPin ? 'text' : 'password'}
                   inputMode="numeric"
                   value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  onFocus={() => setPinFocused(true)}
+                  onBlur={() => setPinFocused(false)}
+                  onChange={(e) => {
+                    if (error) setError('');
+                    setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && selectedStaff && pin.length >= 4 && !loading) {
                       e.preventDefault();
                       submitPinLogin();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setPin('');
+                      setError('');
+                    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && activeStaffList.length > 1) {
+                      e.preventDefault();
+                      const idx = activeStaffList.findIndex((s) => s.id === selectedStaff?.id);
+                      const nextIdx =
+                        e.key === 'ArrowDown'
+                          ? (idx + 1) % activeStaffList.length
+                          : (idx - 1 + activeStaffList.length) % activeStaffList.length;
+                      setSelectedStaff(activeStaffList[nextIdx]);
+                      setPin('');
+                      setError('');
                     }
                   }}
                   placeholder={lang === 'ta' ? 'PIN எண் உள்ளிடுக' : 'Enter PIN (4-8 digits)'}
@@ -705,7 +757,11 @@ export function Login({
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPin(!showPin)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowPin(!showPin);
+                    focusPinInput();
+                  }}
                   style={{
                     background: 'none',
                     border: 'none',
@@ -747,7 +803,7 @@ export function Login({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                 gap: 8,
                 marginBottom: 20,
               }}
@@ -756,7 +812,11 @@ export function Login({
                 <button
                   key={n}
                   type="button"
-                  onClick={() => pin.length < 8 && setPin(pin + String(n))}
+                  onClick={() => {
+                    if (error) setError('');
+                    if (pin.length < 8) setPin(pin + String(n));
+                    focusPinInput();
+                  }}
                   style={{
                     padding: '12px 0',
                     background: '#F8FAFC',
@@ -776,7 +836,11 @@ export function Login({
               ))}
               <button
                 type="button"
-                onClick={() => setPin('')}
+                onClick={() => {
+                  setError('');
+                  setPin('');
+                  focusPinInput();
+                }}
                 style={{
                   padding: '12px 0',
                   background: '#F8FAFC',
@@ -792,7 +856,11 @@ export function Login({
               </button>
               <button
                 type="button"
-                onClick={() => pin.length < 8 && setPin(pin + '0')}
+                onClick={() => {
+                  if (error) setError('');
+                  if (pin.length < 8) setPin(pin + '0');
+                  focusPinInput();
+                }}
                 style={{
                   padding: '12px 0',
                   background: '#F8FAFC',
@@ -808,7 +876,11 @@ export function Login({
               </button>
               <button
                 type="button"
-                onClick={() => setPin((prev) => prev.slice(0, -1))}
+                onClick={() => {
+                  if (error) setError('');
+                  setPin((prev) => prev.slice(0, -1));
+                  focusPinInput();
+                }}
                 style={{
                   padding: '12px 0',
                   background: '#F8FAFC',
@@ -848,7 +920,7 @@ export function Login({
               }}
             >
               <Icon name="check" size={20} />
-              <span>{loading ? 'Signing in...' : t('signIn')}</span>
+              <span>{loading ? (lang === 'ta' ? 'உள்நுழைகிறது...' : 'Signing in...') : t('signIn')}</span>
             </button>
           </div>
         )}
