@@ -448,6 +448,7 @@ export function Sale({
           );
 
       const invoice = toInvoice(res.receipt);
+      window.dispatchEvent(new CustomEvent('demo-bill-saved'));
       speak('Invoice saved and stock updated', 'பில் சேமிக்கப்பட்டு சரக்கு புதுப்பிக்கப்பட்டது');
       showToast(
         lang === 'ta'
@@ -795,6 +796,7 @@ export function Sale({
               <button
                 type="button"
                 className="btn-add-customer-quick"
+                data-tour="sale-new-customer"
                 onClick={() => setShowAddCustomerModal(true)}
                 title={lang === 'ta' ? 'புதிய வாடிக்கையாளர்' : 'Add New Customer'}
               >
@@ -844,7 +846,7 @@ export function Sale({
               </div>
             )}
 
-            <div className="choice-list inside-scroll">
+            <div className="choice-list inside-scroll" data-tour="sale-customers">
               {customerError && (
                 <p role="alert">
                   {lang === 'ta' ? 'வாடிக்கையாளர்களை ஏற்ற முடியவில்லை' : 'Could not load customers'}
@@ -954,6 +956,7 @@ export function Sale({
                     type="button"
                     className="primary-action"
                     onClick={() => setStep(2)}
+                    data-tour="sale-to-items"
                     style={{ width: '100%' }}
                   >
                     <Icon name="sale" size={20} />
@@ -1062,7 +1065,7 @@ export function Sale({
                 }}
               />
             </div>
-            <div className="product-grid">
+            <div className="product-grid" data-tour="sale-products">
               {filteredRegularProducts.map((p) => {
                 const canSell = Boolean(p.type_id && p.price !== null && p.stock > 0);
                 const key = getProductKey(p);
@@ -1364,6 +1367,7 @@ export function Sale({
                 <button
                   type="button"
                   className="next-step-btn"
+                  data-tour="sale-to-pay"
                   disabled={!subtotal || hasMissingCartItems}
                   onClick={() => setStep(3)}
                 >
@@ -1394,14 +1398,15 @@ export function Sale({
             </div>
 
             <div
+              data-tour="sale-discount"
               style={{
                 background: '#f8fafc',
                 borderRadius: 10,
                 padding: '8px 12px',
                 border: '1px solid #e2e8f0',
                 marginBottom: 12,
-                maxHeight: 240,
-                overflowY: 'auto',
+                // Show every item in full; the whole column scrolls instead of squeezing this list.
+                flexShrink: 0,
               }}
             >
               {Object.entries(cart)
@@ -1411,11 +1416,11 @@ export function Sale({
                   if (!prod) return null;
                   const bad = isBadItemDiscount(prod);
                   return (
-                    <div key={key} style={{ padding: '6px 0', borderBottom: '1px dashed #e2e8f0', fontSize: 13 }}>
+                    <div key={key} style={{ padding: '6px 0', borderBottom: '1px dashed #cbd5e1', fontSize: 15 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>
+                        <span style={{ fontWeight: 800 }}>
                           {lang === 'ta' ? prod.ta : prod.name}{' '}
-                          <small style={{ color: '#64748b' }}>
+                          <small style={{ color: '#334155', fontSize: 14 }}>
                             × {q} {prod.unit}
                           </small>
                         </span>
@@ -1438,7 +1443,8 @@ export function Sale({
                           }
                           style={{
                             width: 90,
-                            padding: '4px 8px',
+                            padding: '7px 10px',
+                            fontSize: 15,
                             borderRadius: 6,
                             border: bad ? '2px solid #dc2626' : '1px solid #cbd5e1',
                           }}
@@ -1965,6 +1971,7 @@ export function Sale({
                   hasMissingCartItems
                 }
                 onClick={() => saveInvoice()}
+                data-tour="sale-save"
               >
                 <Icon name="check" size={22} />
                 <span>

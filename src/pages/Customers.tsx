@@ -349,6 +349,7 @@ export function Customers({
               <button
                 type="button"
                 className="btn-add-customer-quick"
+                data-tour="cust-add"
                 onClick={() => setShowAddModal(true)}
                 style={{
                   display: 'flex',

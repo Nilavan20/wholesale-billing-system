@@ -70,6 +70,7 @@ export function AddCustomerModal({
         lang === 'ta' ? `${created.name} சேர்க்கப்பட்டார்.` : `Customer ${created.name} added.`,
         'success',
       );
+      window.dispatchEvent(new CustomEvent('demo-customer-added'));
       onSuccess(created);
       setName('');
       setNameTa('');
@@ -96,7 +97,7 @@ export function AddCustomerModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+        <form data-tour="cust-form" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12, marginTop: 12 }}>
           {error && (
             <div className="error-box" style={{ marginTop: 0 }}>
               <Icon name="warning" size={18} />

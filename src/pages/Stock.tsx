@@ -368,6 +368,7 @@ export function Stock({
             : `Stock added: +${numQty} (${selectedProduct.name})`,
       });
       setQty('');
+      window.dispatchEvent(new CustomEvent('demo-stock-added'));
       loadProducts();
       loadBatchesAndMovements(selectedProduct.type_id);
       window.dispatchEvent(new CustomEvent('refresh-stock-data'));
@@ -941,6 +942,7 @@ export function Stock({
                           className={`product-card pick ${isSelected ? 'selected' : ''} ${isEmpties ? 'empty-can-card' : ''}`}
                           key={slotDef.slotKey}
                           onClick={() => selectAndPersistProduct(p)}
+                          data-tour="stock-product"
                           style={{ minHeight: 128, position: 'relative' }}
                         >
                           <span className="product-icon">
@@ -1272,6 +1274,7 @@ export function Stock({
                             className={`product-card pick ${isSelected ? 'selected' : ''}`}
                             key={p.type_id}
                             onClick={() => selectAndPersistProduct(p)}
+                          data-tour="stock-product"
                           >
                             <span className="product-icon">
                               <Icon name={p.icon} size={28} />
@@ -1598,6 +1601,7 @@ export function Stock({
                         <input
                           type="number"
                           min="1"
+                          data-tour="stock-qty"
                           value={qty}
                           onChange={(e) => setQty(e.target.value)}
                           placeholder="0"
@@ -1694,6 +1698,7 @@ export function Stock({
                       type="button"
                       className="primary-action"
                       onClick={handleAddStock}
+                      data-tour="stock-add"
                       disabled={saving || !qty || Number(qty) <= 0}
                       style={{ marginTop: 16 }}
                     >

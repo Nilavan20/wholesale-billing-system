@@ -81,3 +81,7 @@ Bilingual (**English / தமிழ்**) guide for day-to-day shop operations.
 - **Download a copy:** the Owner can click **Download Backup (.db)** in **Settings** at any time. Keep copies on a USB drive or cloud folder — a backup on the same computer will not survive a failed disk.
 - **Restore:** stop the server (`stop-server.bat`), copy a backup file over `data\wholesale-billing.db`, then start again.
 - The `backups` and `data` folders are never uploaded to GitHub.
+
+## Demo shop guide and first setup screen
+- The demo shop shows a step-by-step guide with arrows (sign in as Owner or Manager).
+- To see the Demo / Custom Shop choice again, run `show-setup-screen.bat`. Old data is moved to the `saved` folder, not deleted.

@@ -60,3 +60,4 @@ data/*.db-shm
 
 # Nightly database backups (contain shop data)
 backups/
+saved/

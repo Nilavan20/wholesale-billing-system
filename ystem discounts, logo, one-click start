@@ -1,0 +1,41 @@
+[33m1e3de85[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m Fix trial lockout gate, add live DB backup and health status, and complete Tamil polish
+[33m3970ca1[m correction in login and server pages
+[33m6af6361[m Remove desktop app and PostgreSQL files, keep web app with SQLite
+[33m5589cbb[m Refine Tamil localization, enhance dashboard & POS UX, and update documentation
+[33m5d0c928[m chore: add start.bat and start-web.bat launcher scripts
+[33m07b3472[m Merge branch sathu-development into main - Update README with complete collaborator guide
+[33m415cbbd[m[33m ([m[1;31morigin/sathu-development[m[33m)[m docs: add complete setup and manual testing guide for collaborators
+[33m87266e1[m Merge branch sathu-development into main
+[33m374321d[m feat: complete phase 4 bug fixes, security hardening and system verification
+[33mdc929da[m Merge branch 'sathu-development' into main - Wholesale Billing System v1.0.0
+[33m2937fae[m feat: complete wholesale billing system v1.0.0 with PostgreSQL, security and Windows deployment
+[33m430df6e[m feat: integrate desktop billing application with authoritative PostgreSQL database
+[33mfa7d392[m[33m ([m[1;31morigin/integration/nithilaa-main[m[33m)[m docs: add Phase 1 audit report, requirements traceability, and database compatibility blueprint
+[33m87c02e9[m Merge remote-tracking branch 'origin/nithilaa' into integration/nithilaa-main
+[33m2447533[m Add comprehensive bilingual English and Tamil translations for professional executive dashboards
+[33m0941c63[m Redesign dashboards with professional executive layout, KPI metrics, and streamlined quick actions
+[33m4d323df[m Unify design with Water Business Manager desktop theme and teammate database bridge
+[33m7c2983e[m Redesign login page with modern, clean, and simple interface
+[33m75e671e[m Fix host binding to 127.0.0.1 and display clickable localhost URL
+[33mcd3d1a9[m Add teammate database schema compatibility views, table aliases, and reporting views
+[33me51293a[m Merge teammate repository (wholesale-billing-system) with database modules, backend, and documentation
+[33mad55bc8[m Fix invisible white text in dialogs, enforce high-contrast light theme, and expand dialog sizing
+[33mac14570[m Fix lock screen, eliminate text overlapping, complete Tamil translations, and fix daily closing
+[33mdb83aea[m Initial production release: Water Business Manager v1.0.0
+[33m8174758[m feat(ui): add keyboard numpad support and show/hide PIN toggle on login screen
+[33m981cdd3[m feat(backend): restore backend source code and sync package-lock
+[33me2ec7b1[m feat: integrate frontend, FastAPI backend, and PostgreSQL database into main
+[33ma7a76de[m Merge pull request #2 from thivi400/main
+[33mc875ab3[m Merge pull request #1 from thivi400/arena/3949081c-wholesale-billing-system
+[33m95a7697[m Replace app with inventory-billing React and SQLite release candidate
+[33me5586b4[m Document and prepare the offline Windows handover
+[33m5e031da[m Recover unconfirmed sales and print saved receipts
+[33m0bc3700[m Protect checkout, stock and settlement accounting
+[33m8f0db9d[m fix(stock): preserve selected product by type_id only and disallow selecting items without type_id
+[33mf051894[m fix(stock): synchronize Stock and Invoice Items using stable type_id and explicit slot matching
+[33m0f7ffe9[m feat(review): clean source snapshot of Wholesale Billing system for review
+[33mf73bfff[m Merge pull request #1 from Nilavan20/backend/api-setup
+[33m432de0f[m[33m ([m[1;31morigin/backend/api-setup[m[33m)[m feat(backend): add auth, user management, and lookup lists modules
+[33m18e823e[m feat(users): add user management module with role guard, PIN hashing, and activity logging
+[33mdf701fa[m feat: initialize backend API with FastAPI, PostgreSQL connection pool, and JWT auth
+[33ma1eca2c[m Initial wholesale billing system: database
