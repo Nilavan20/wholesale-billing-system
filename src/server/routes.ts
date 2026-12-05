@@ -2126,8 +2126,8 @@ export function createApiRouter(): express.Router {
         if (String(customer_id) === 'CUST-WALKIN') {
           const nowTs = getColomboTimestamp();
           db.prepare(
-            `INSERT OR IGNORE INTO customers (id, name, name_ta, phone, address, credit_limit_cents, balance_cents, is_archived, created_at, updated_at)
-             VALUES ('CUST-WALKIN', 'Walk-in Cash Customer', 'நேரடி ரொக்க வாடிக்கையாளர்', '', '', 0, 0, 0, ?, ?)`,
+            `INSERT OR IGNORE INTO customers (id, name, name_ta, phone, address, credit_limit_cents, balance_cents, customer_type, is_archived, created_at, updated_at)
+             VALUES ('CUST-WALKIN', 'Walk-in Cash Customer', 'நேரடி ரொக்க வாடிக்கையாளர்', '', '', 0, 0, 'retail', 0, ?, ?)`,
           ).run(nowTs, nowTs);
         }
 

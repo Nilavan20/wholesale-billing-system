@@ -308,6 +308,23 @@ export function AddProductModal({
               </label>
             </div>
 
+            <label style={labelStyle}>
+              <span>{lang === 'ta' ? 'ஒரு பொருளுக்கான தள்ளுபடி (Rs.)' : 'Discount per unit (Rs.)'}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={discountPerUnit}
+                onChange={(e) => setDiscountPerUnit(e.target.value)}
+                placeholder={lang === 'ta' ? '0 (தள்ளுபடி இல்லை)' : '0 (no discount)'}
+                style={inputStyle}
+              />
+              <small style={{ color: '#64748b', fontWeight: 600 }}>
+                {lang === 'ta'
+                  ? 'விற்பனையின் போது தானாக சேர்க்கப்படும்; பில்லில் மொத்த தள்ளுபடி மட்டும் காட்டப்படும்.'
+                  : 'Applied automatically when sold. The invoice shows only the total discount.'}
+              </small>
+            </label>
             <div className="form-row-2">
               <label style={labelStyle}>
                 <span>{lang === 'ta' ? 'ஆரம்ப கையிருப்பு' : 'Opening Stock Qty'}</span>

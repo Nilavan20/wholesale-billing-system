@@ -18,20 +18,11 @@ export function Logo({
     <div className={`logo ${compact ? 'compact' : ''}`}>
       <span
         className="logo-mark"
-        style={{
-          background: 'linear-gradient(135deg, #0284C7 0%, #0369A1 100%)',
-          color: '#FFFFFF',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: 10,
-          width: compact ? 34 : 42,
-          height: compact ? 34 : 42,
-          boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)',
-        }}
-      >
-        <Icon name="bottle" size={compact ? 18 : 24} />
-      </span>
+        src="/logo.png"
+        alt=""
+        width={compact ? 34 : 42}
+        height={compact ? 34 : 42}
+      />
       {!compact && (
         <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
           <strong

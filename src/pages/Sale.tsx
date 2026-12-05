@@ -396,7 +396,7 @@ export function Sale({
 
       const effectivePayMode = quickExactCash ? 'cash' : payMode;
       const effectiveMethod = quickExactCash ? 'cash' : paymentMethod;
-      const effectiveDiscount = quickExactCash ? 0 : discountCents / 100;
+      const effectiveDiscount = quickExactCash ? 0 : (invalidDiscount ? 0 : discountCents / 100);
       const effectiveCashReceived = quickExactCash ? total : numCashReceived;
       const effectiveApplied = quickExactCash ? total : appliedToBill;
       const effectiveApplyDebt = quickExactCash ? true : shouldApplyToDebt;
@@ -532,6 +532,7 @@ export function Sale({
     balance: 0,
     cans: 0,
     credit_limit: 0,
+    customer_type: 'retail',
   };
 
   const handleWalkInQuickStart = () => {
@@ -1040,7 +1041,7 @@ export function Sale({
                 }}
               />
             </div>
-            <div className="product-grid">
+            <div className="product-grid" data-tour="sale-products">
               {filteredRegularProducts.map((p) => {
                 const canSell = Boolean(p.type_id && p.price !== null && p.stock > 0);
                 const key = getProductKey(p);
@@ -1520,7 +1521,7 @@ export function Sale({
                       type="number"
                       min="0"
                       value={cansReturning}
-                      onChange={(e) => setCansReturning(e.target.value)}
+                      onChange={(e) => setCansReturning(e.target.value.replace(/-/g, ''))}
                       placeholder="0"
                       style={{ width: '100%', textAlign: 'center', fontWeight: 800, fontSize: 16 }}
                     />
