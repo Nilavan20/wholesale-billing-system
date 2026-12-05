@@ -415,7 +415,7 @@ export function Sale({
 
       const effectivePayMode = quickExactCash ? 'cash' : payMode;
       const effectiveMethod = quickExactCash ? 'cash' : paymentMethod;
-      const effectiveDiscount = invalidDiscount ? 0 : discountCents / 100;
+      const effectiveDiscount = quickExactCash ? 0 : (invalidDiscount ? 0 : discountCents / 100);
       const effectiveCashReceived = quickExactCash ? total : numCashReceived;
       const effectiveApplied = quickExactCash ? total : appliedToBill;
       const effectiveApplyDebt = quickExactCash ? true : shouldApplyToDebt;

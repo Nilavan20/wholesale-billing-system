@@ -4106,5 +4106,137 @@ export function createApiRouter(): express.Router {
     }
   });
 
+  // =========================================================================
+  // 9. STAFF SETUP / RESTORE REQUESTS (Cashier -> Manager/Owner)
+  // =========================================================================
+  router.get('/setup-requests', requireAuth, (req: AuthedRequest, res: Response) => {
+    const showAll = req.query.all === 'true';
+    const rows = showAll
+      ? (db
+          .prepare(`SELECT * FROM setup_requests ORDER BY created_at DESC LIMIT 50`)
+          .all() as Array<Record<string, unknown>>)
+      : (db
+          .prepare(`SELECT * FROM setup_requests WHERE status = 'pending' ORDER BY created_at DESC`)
+          .all() as Array<Record<string, unknown>>);
+    res.json(rows);
+  });
+
+  router.post('/setup-requests', requireAuth, (req: AuthedRequest, res: Response) => {
+    const slotKey = String(req.body?.slot_key || '').trim();
+    const productName = String(req.body?.product_name || '').trim();
+    const requestType = ['setup', 'restore', 'restock'].includes(String(req.body?.request_type))
+      ? String(req.body.request_type)
+      : 'setup';
+    const note = String(req.body?.note || '').trim();
+
+    if (!slotKey || !productName) {
+      res.status(400).json({ error: 'slot_key and product_name are required.' });
+      return;
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT * FROM setup_requests WHERE slot_key = ? AND request_type = ? AND status = 'pending' LIMIT 1`,
+      )
+      .get(slotKey, requestType) as Record<string, unknown> | undefined;
+
+    if (existing) {
+      res.status(200).json({ alreadyRequested: true, request: existing });
+      return;
+    }
+
+    const id = `REQ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const now = getColomboTimestamp();
+    withTransaction(() => {
+      db.prepare(
+        `INSERT INTO setup_requests (id, slot_key, product_name, request_type, note, requested_by_id, requested_by_name, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      ).run(id, slotKey, productName, requestType, note, req.staff!.id, req.staff!.name, now);
+
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'SETUP_REQUEST_CREATED',
+        entityType: 'setup_request',
+        entityId: id,
+        after: { slotKey, productName, requestType },
+      });
+    });
+
+    const created = db.prepare(`SELECT * FROM setup_requests WHERE id = ?`).get(id);
+    res.status(201).json({ alreadyRequested: false, request: created });
+  });
+
+  router.post(
+    '/setup-requests/:id/resolve',
+    requireAuth,
+    requireRole('owner', 'manager'),
+    (req: AuthedRequest, res: Response) => {
+      const id = String(req.params.id);
+      const nextStatus = req.body?.status === 'dismissed' ? 'dismissed' : 'resolved';
+      const existing = db
+        .prepare(`SELECT * FROM setup_requests WHERE id = ?`)
+        .get(id) as Record<string, unknown> | undefined;
+
+      if (!existing) {
+        res.status(404).json({ error: 'Setup request not found.' });
+        return;
+      }
+
+      const now = getColomboTimestamp();
+      withTransaction(() => {
+        db.prepare(
+          `UPDATE setup_requests SET status = ?, resolved_by_name = ?, resolved_at = ? WHERE id = ?`,
+        ).run(nextStatus, req.staff!.name, now, id);
+
+        writeAuditLog({
+          actorId: req.staff!.id,
+          actorName: req.staff!.name,
+          actorRole: req.staff!.role,
+          action: 'SETUP_REQUEST_RESOLVED',
+          entityType: 'setup_request',
+          entityId: id,
+          after: { status: nextStatus, slotKey: existing.slot_key },
+        });
+      });
+
+      const updated = db.prepare(`SELECT * FROM setup_requests WHERE id = ?`).get(id);
+      res.json(updated);
+    },
+  );
+
+  // One-click safe SQLite database backup download (Owner only)
+  router.get('/admin/backup', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const today = getColomboBusinessDate();
+    const filename = `wholesale-billing-${today}.db`;
+    const tmpFile = path.join(os.tmpdir(), `wb-backup-${crypto.randomUUID()}.db`);
+    try {
+      createDatabaseBackup(tmpFile);
+      writeAuditLog({
+        actorId: req.staff!.id,
+        actorName: req.staff!.name,
+        actorRole: req.staff!.role,
+        action: 'DATABASE_BACKUP_DOWNLOADED',
+        entityType: 'system',
+        entityId: filename,
+      });
+      res.download(tmpFile, filename, () => {
+        try {
+          if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+        } catch {
+          // ignore cleanup error
+        }
+      });
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore cleanup error
+      }
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create backup' });
+    }
+  });
+
   return router;
 }

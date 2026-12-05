@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "public", "venv", ".venv", "node_modules", "packaging"]
+  "exclude": ["dist", "dist-server", "dist-electron", "public", "venv", ".venv", "node_modules", "packaging"]
 }

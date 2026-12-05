@@ -338,7 +338,6 @@ export function AddProductModal({
                   : 'Applied automatically when sold. The invoice shows only the total discount.'}
               </small>
             </label>
-
             <div className="form-row-2">
               <label style={labelStyle}>
                 <span>{lang === 'ta' ? 'ஆரம்ப கையிருப்பு' : 'Opening Stock Qty'}</span>

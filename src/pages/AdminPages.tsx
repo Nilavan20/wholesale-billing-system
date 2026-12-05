@@ -734,8 +734,8 @@ export function SettingsPage({
             </h3>
             <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
               {lang === 'ta'
-                ? 'ஒவ்வொரு இரவும் 11:00 மணிக்கு தானியங்கி காப்புப்பிரதி "backups" கோப்புறையில் சேமிக்கப்படும் (சர்வர் இயங்கும்போது). பாதுகாப்பிற்காக ஒரு நகலை இங்கே பதிவிறக்கி USB அல்லது கிளவுடில் வைத்துக்கொள்ளவும்.'
-                : 'A backup is saved automatically every night at 11:00 PM in the "backups" folder (while the server is running). Download a copy here to keep on a USB drive or in the cloud.'}
+                ? 'உங்கள் அனைத்து விற்பனை, சரக்கு மற்றும் வாடிக்கையாளர் கணக்குகளின் பாதுகாப்பான நகலைப் பதிவிறக்கவும். டெஸ்க்டாப் ஆப் தினசரி தானியங்கி நகலையும் data/backups/ கோப்புறையில் சேமிக்கிறது.'
+                : 'Download a safe snapshot of all sales, stock batches, and customer ledgers. The desktop app also saves automatic daily backups in data/backups/.'}
             </p>
             <div>
               <button

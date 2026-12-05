@@ -635,60 +635,6 @@ export function Login({
 
             {/* PIN Display Input */}
             <div style={{ marginBottom: 16 }}>
-            {/* Quick Demo Credentials Helpers (If in Trial Mode) */}
-            {status.trialMode && (
-              <div
-                style={{
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 12,
-                  padding: '10px 14px',
-                  marginBottom: 18,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
-              >
-                <span style={{ fontSize: 12, color: '#64748B', fontWeight: 700 }}>
-                  💡 {lang === 'ta' ? 'மாதிரி PIN:' : 'Demo PIN:'}
-                </span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {[
-                    { role: 'owner', pin: '1234', label: 'Owner: 1234' },
-                    { role: 'manager', pin: '2345', label: 'Mgr: 2345' },
-                    { role: 'employee', pin: '3456', label: 'Staff: 3456' },
-                  ].map((demo) => (
-                    <button
-                      key={demo.role}
-                      type="button"
-                      onClick={() => {
-                        const target = activeStaffList.find((s) => s.role === demo.role);
-                        if (target) {
-                          setSelectedStaff(target);
-                          setPin(demo.pin);
-                          setError('');
-                          submitPinLogin(demo.pin, target);
-                        }
-                      }}
-                      style={{
-                        padding: '4px 8px',
-                        background: '#FFFFFF',
-                        border: '1px solid #CBD5E1',
-                        borderRadius: 6,
-                        fontSize: 11,
-                        fontWeight: 800,
-                        color: '#0284C7',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {demo.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
               <div
                 onClick={() => pinInputRef.current?.focus()}
                 style={{
