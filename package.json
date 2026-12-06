@@ -14,7 +14,8 @@
     "dist:win": "npm run build:desktop && electron-builder --win",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:updater": "tsx scripts/verify-updater.ts"
   },
   "build": {
     "appId": "com.waterbusinessmanager.app",
@@ -26,8 +27,17 @@
       "dist/**/*",
       "dist-server/**/*",
       "electron/main.cjs",
+      "electron/preload.cjs",
+      "electron/updater.cjs",
+      "electron/updater-public-key.cjs",
       "package.json"
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "Nilavan20",
+      "repo": "wholesale-billing-system",
+      "releaseType": "release"
+    },
     "win": {
       "target": [
         "nsis",
@@ -35,6 +45,7 @@
       ]
     },
     "nsis": {
+      "artifactName": "Water-Business-Manager-Setup-${version}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
@@ -52,6 +63,7 @@
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
+    "electron-updater": "^6.8.12",
     "express": "^4.21.2",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",

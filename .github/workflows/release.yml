@@ -1,0 +1,99 @@
+name: Build & Publish Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+      - 'v*.*.*-beta.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Verify Git tag matches package.json version & detect channel
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag -ne $pkg) {
+            Write-Error "Git tag ($tag) does not match package.json version ($pkg)"
+            exit 1
+          }
+          $isBeta = $tag -match '-beta\.'
+          "is_beta=$isBeta" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag_name=${{ github.ref_name }}" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$pkg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Verified release version: $pkg (beta=$isBeta)"
+
+      - name: Type-check (lint)
+        run: npm run lint
+
+      - name: Run backend verification gates
+        run: npx tsx scripts/verify-all-gates.ts
+
+      - name: Run updater, security & migration tests
+        run: npm run test:updater
+
+      - name: Build frontend and embedded server
+        run: npm run build:desktop
+
+      - name: Package NSIS installer locally (before signing & publishing)
+        shell: pwsh
+        run: |
+          if ("${{ steps.meta.outputs.is_beta }}" -eq "True") {
+            npx electron-builder --win nsis --publish never -c.publish.channel=beta
+          } else {
+            npx electron-builder --win nsis --publish never
+          }
+
+      - name: Sign and verify update manifest (Ed25519) before publishing
+        env:
+          ED25519_PRIVATE_KEY: ${{ secrets.ED25519_PRIVATE_KEY }}
+        shell: pwsh
+        run: |
+          if (-not $env:ED25519_PRIVATE_KEY) {
+            Write-Error "ED25519_PRIVATE_KEY secret is missing. Refusing to publish an unsigned release."
+            exit 1
+          }
+          $manifest = if ("${{ steps.meta.outputs.is_beta }}" -eq "True") { "release/beta.yml" } else { "release/latest.yml" }
+          if (-not (Test-Path $manifest)) {
+            Write-Error "Expected manifest not found: $manifest"
+            exit 1
+          }
+          node scripts/sign-manifest.mjs $manifest
+          node scripts/sign-manifest.mjs --verify $manifest
+
+      - name: Publish signed release assets to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag_name }}"
+          $isBeta = "${{ steps.meta.outputs.is_beta }}" -eq "True"
+          $manifest = if ($isBeta) { "release/beta.yml" } else { "release/latest.yml" }
+          $exe = "release/Water-Business-Manager-Setup-$ver.exe"
+          $blockmap = "$exe.blockmap"
+          $sig = "$manifest.sig"
+          $assets = @($exe, $blockmap, $manifest, $sig)
+          if ($isBeta) {
+            gh release create $tag @assets --title "Water Business Manager $tag" --generate-notes --prerelease
+          } else {
+            gh release create $tag @assets --title "Water Business Manager $tag" --generate-notes
+          }

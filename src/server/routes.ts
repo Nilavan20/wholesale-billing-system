@@ -14,9 +14,12 @@ import {
   hashPin,
   hashToken,
   isTrialModeActive,
+  listDatabaseBackups,
   mapAuditRow,
   recordStockMovement,
+  resetTrialShop,
   seedDisposableTrialScenario,
+  stageDatabaseRestore,
   stripSnapshotCosts,
   verifyPin,
   withTransaction,
@@ -553,6 +556,15 @@ export function createApiRouter(): express.Router {
       res.status(201).json(seeded);
     } catch (err: any) {
       res.status(409).json({ error: err?.message || 'Shop is already initialized.' });
+    }
+  });
+
+  router.post('/auth/reset-trial', (_req: Request, res: Response) => {
+    try {
+      resetTrialShop();
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(403).json({ error: err?.message || 'Only disposable trial shops can be reset.' });
     }
   });
 
@@ -4015,6 +4027,31 @@ export function createApiRouter(): express.Router {
       }
       res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to create backup' });
     }
+  });
+
+  router.get('/admin/backups', requireAuth, requireRole('owner'), (_req: AuthedRequest, res: Response) => {
+    res.json({ backups: listDatabaseBackups() });
+  });
+
+  router.post('/admin/restore-backup', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const filename = String(req.body?.filename ?? '').trim();
+    const staged = stageDatabaseRestore(filename);
+    if (!staged.ok) {
+      res.status(400).json({ error: staged.error || 'Failed to stage database restore.' });
+      return;
+    }
+
+    writeAuditLog({
+      actorId: req.staff!.id,
+      actorName: req.staff!.name,
+      actorRole: req.staff!.role,
+      action: 'DATABASE_RESTORE_STAGED',
+      entityType: 'system',
+      entityId: filename,
+      after: { filename, safetyBackupPath: staged.safetyBackupPath },
+    });
+
+    res.json({ ok: true, restartRequired: true, filename });
   });
 
   return router;

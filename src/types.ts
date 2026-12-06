@@ -161,3 +161,44 @@ export interface StarterBindingRecord {
   product_type_id: string | null;
   excluded_type_ids: string[];
 }
+
+export type UpdateStatusKind =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface UpdateState {
+  status: UpdateStatusKind;
+  currentVersion: string;
+  availableVersion: string | null;
+  releaseNotes: string | null;
+  downloadPercent: number;
+  transferredBytes: number;
+  totalBytes: number;
+  postponed: boolean;
+  lastCheckedAt: string | null;
+  error: string | null;
+  isPackaged: boolean;
+  channel: 'stable' | 'beta';
+  manifestSigningEnabled: boolean;
+}
+
+export interface ElectronUpdaterBridge {
+  getState: () => Promise<UpdateState>;
+  checkForUpdates: () => Promise<{ ok: boolean; error?: string }>;
+  restartAndInstall: () => Promise<{ ok: boolean; error?: string }>;
+  postponeUpdate: () => Promise<UpdateState>;
+  setChannel: (channel: 'stable' | 'beta') => Promise<UpdateState>;
+  relaunchApp: () => Promise<void>;
+  onStateChange: (callback: (state: UpdateState) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    electronUpdater?: ElectronUpdaterBridge;
+  }
+}

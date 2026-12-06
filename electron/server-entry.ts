@@ -2,13 +2,18 @@ import express from 'express';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import { initDatabase, runDailyAutoBackup } from '../src/server/db.ts';
+import { createPreUpdateBackup, db, initDatabase, runDailyAutoBackup } from '../src/server/db.ts';
 import { createApiRouter } from '../src/server/routes.ts';
 
 export interface DesktopServerHandle {
   server: http.Server;
   port: number;
   url: string;
+  createPreUpdateBackup: (
+    currentVersion: string,
+    nextVersion?: string | null,
+  ) => { ok: boolean; path?: string; error?: string };
+  closeDatabase: () => void;
 }
 
 function listenOnPort(app: express.Express, port: number, host: string): Promise<http.Server> {
@@ -57,5 +62,13 @@ export async function startDesktopServer(
     server,
     port: actualPort,
     url: `http://${host}:${actualPort}`,
+    createPreUpdateBackup,
+    closeDatabase: () => {
+      try {
+        db.close();
+      } catch {
+        // ignore if already closed
+      }
+    },
   };
 }

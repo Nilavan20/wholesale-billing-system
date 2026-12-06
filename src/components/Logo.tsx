@@ -16,13 +16,7 @@ export function Logo({
 
   return (
     <div className={`logo ${compact ? 'compact' : ''}`}>
-      <span
-        className="logo-mark"
-        src="/logo.png"
-        alt=""
-        width={compact ? 34 : 42}
-        height={compact ? 34 : 42}
-      />
+      <span className="logo-mark" aria-hidden="true" />
       {!compact && (
         <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
           <strong

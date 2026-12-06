@@ -264,17 +264,82 @@ export function initDatabase(): void {
 
   db.prepare(`INSERT OR IGNORE INTO shop_details (id) VALUES (1)`).run();
 
-  // Safe idempotent column additions for pre-existing local SQLite databases
-  const safeAlter = (sql: string) => {
-    try {
-      db.exec(sql);
-    } catch {
-      // Column already exists
+  runSchemaMigrations();
+}
+
+export const CURRENT_SCHEMA_VERSION = 1;
+
+interface SchemaMigration {
+  version: number;
+  name: string;
+  up: () => void;
+}
+
+const SCHEMA_MIGRATIONS: SchemaMigration[] = [
+  {
+    version: 1,
+    name: 'baseline-schema-v1',
+    up: () => {
+      // Safe idempotent column additions for pre-existing local SQLite databases
+      const safeAlter = (sql: string) => {
+        try {
+          db.exec(sql);
+        } catch {
+          // Column already exists
+        }
+      };
+      safeAlter(`ALTER TABLE stock_batches ADD COLUMN batch_number INTEGER NOT NULL DEFAULT 1`);
+      safeAlter(`ALTER TABLE stock_batches ADD COLUMN selling_price_cents INTEGER NOT NULL DEFAULT 0`);
+      safeAlter(`ALTER TABLE customers ADD COLUMN credit_limit_cents INTEGER NOT NULL DEFAULT 0`);
+    },
+  },
+];
+
+export function getSchemaVersion(): number {
+  const row = db.prepare(`SELECT value FROM app_meta WHERE key = 'schema_version'`).get() as
+    | { value: string }
+    | undefined;
+  const parsed = Number(row?.value ?? 0);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+}
+
+export function runSchemaMigrations(migrations: SchemaMigration[] = SCHEMA_MIGRATIONS): number {
+  let currentVersion = getSchemaVersion();
+  const pending = migrations
+    .filter((m) => m.version > currentVersion)
+    .sort((a, b) => a.version - b.version);
+
+  if (pending.length === 0) {
+    return currentVersion;
+  }
+
+  // If upgrading an already-populated database (currentVersion > 0), take a verified backup first.
+  const staffCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM staff`).get() as { cnt: number }).cnt;
+  if (currentVersion > 0 && staffCount > 0) {
+    const targetVersion = pending[pending.length - 1].version;
+    const today = getColomboBusinessDate();
+    const backupPath = path.join(
+      path.dirname(DB_FILE),
+      'backups',
+      `pre-migration-v${currentVersion}-to-v${targetVersion}-${today}.db`,
+    );
+    createDatabaseBackup(backupPath);
+    if (!fs.existsSync(backupPath) || fs.statSync(backupPath).size === 0) {
+      throw new Error(`Pre-migration backup verification failed at ${backupPath}`);
     }
-  };
-  safeAlter(`ALTER TABLE stock_batches ADD COLUMN batch_number INTEGER NOT NULL DEFAULT 1`);
-  safeAlter(`ALTER TABLE stock_batches ADD COLUMN selling_price_cents INTEGER NOT NULL DEFAULT 0`);
-  safeAlter(`ALTER TABLE customers ADD COLUMN credit_limit_cents INTEGER NOT NULL DEFAULT 0`);
+  }
+
+  for (const migration of pending) {
+    withTransaction(() => {
+      migration.up();
+      db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', ?)`).run(
+        String(migration.version),
+      );
+    });
+    currentVersion = migration.version;
+  }
+
+  return currentVersion;
 }
 
 export function getNextBatchNumber(productTypeId: string): number {
@@ -961,6 +1026,52 @@ export function seedDisposableTrialScenario(): {
   });
 }
 
+/**
+ * Resets a disposable trial shop back to an uninitialized state so the user
+ * can switch to creating their own real shop. Strictly refused if trial_mode is not active.
+ */
+export function resetTrialShop(): void {
+  if (!isTrialModeActive()) {
+    throw new Error('Only disposable trial shops can be reset.');
+  }
+
+  withTransaction(() => {
+    db.exec(`DROP TRIGGER IF EXISTS audit_log_no_delete;`);
+
+    const tablesToClear = [
+      'sessions',
+      'idempotency_keys',
+      'setup_requests',
+      'can_movements',
+      'payments',
+      'goods_returns',
+      'invoices',
+      'customer_can_holdings',
+      'customers',
+      'stock_movements',
+      'stock_batches',
+      'starter_slot_bindings',
+      'products',
+      'staff',
+      'shop_details',
+      'app_meta',
+      'audit_log',
+    ];
+    for (const table of tablesToClear) {
+      db.exec(`DELETE FROM ${table};`);
+    }
+
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS audit_log_no_delete
+      BEFORE DELETE ON audit_log
+      BEGIN
+        SELECT RAISE(ABORT, 'Audit log records are immutable and cannot be deleted');
+      END;
+    `);
+    db.prepare(`INSERT OR IGNORE INTO shop_details (id) VALUES (1)`).run();
+  });
+}
+
 export function createDatabaseBackup(targetPath: string): void {
   const resolved = path.resolve(targetPath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -969,6 +1080,111 @@ export function createDatabaseBackup(targetPath: string): void {
   }
   const escaped = resolved.replace(/'/g, "''");
   db.exec(`VACUUM INTO '${escaped}';`);
+}
+
+export function createPreUpdateBackup(
+  currentVersion: string,
+  nextVersion?: string | null,
+): { ok: boolean; path?: string; error?: string } {
+  try {
+    const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
+    const safeCurrent = String(currentVersion || 'unknown').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeNext = String(nextVersion || 'next').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const stamp = getColomboBusinessDate();
+    const targetFile = path.join(
+      backupsDir,
+      `pre-update-v${safeCurrent}-to-v${safeNext}-${stamp}.db`,
+    );
+
+    createDatabaseBackup(targetFile);
+
+    if (!fs.existsSync(targetFile)) {
+      return { ok: false, error: 'Backup file was not created.' };
+    }
+    const stat = fs.statSync(targetFile);
+    if (stat.size <= 0) {
+      return { ok: false, error: 'Backup file is empty.' };
+    }
+    return { ok: true, path: targetFile };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to create pre-update database backup.',
+    };
+  }
+}
+
+export interface DatabaseBackupInfo {
+  filename: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export function listDatabaseBackups(): DatabaseBackupInfo[] {
+  const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
+  if (!fs.existsSync(backupsDir)) return [];
+  return fs
+    .readdirSync(backupsDir)
+    .filter((f) => f.endsWith('.db'))
+    .map((filename) => {
+      const stat = fs.statSync(path.join(backupsDir, filename));
+      return {
+        filename,
+        sizeBytes: stat.size,
+        modifiedAt: stat.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+}
+
+export function stageDatabaseRestore(filename: string): {
+  ok: boolean;
+  stagedPath?: string;
+  safetyBackupPath?: string;
+  error?: string;
+} {
+  try {
+    const safeName = path.basename(String(filename || '').trim());
+    if (!safeName || safeName !== filename || !safeName.endsWith('.db')) {
+      return { ok: false, error: 'Invalid backup filename.' };
+    }
+
+    const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
+    const sourcePath = path.join(backupsDir, safeName);
+    if (!fs.existsSync(sourcePath)) {
+      return { ok: false, error: 'Selected backup file does not exist.' };
+    }
+
+    // Verify SQLite integrity of the backup before staging
+    const checkDb = new DatabaseSync(sourcePath, { readOnly: true });
+    try {
+      const row = checkDb.prepare(`PRAGMA integrity_check;`).get() as
+        | { integrity_check?: string }
+        | undefined;
+      if (row?.integrity_check !== 'ok') {
+        return { ok: false, error: 'Backup failed SQLite integrity verification.' };
+      }
+    } finally {
+      checkDb.close();
+    }
+
+    // Safety snapshot of current database before staging restore
+    const safetyBackupPath = path.join(
+      backupsDir,
+      `pre-restore-${getColomboBusinessDate()}-${crypto.randomUUID().slice(0, 6)}.db`,
+    );
+    createDatabaseBackup(safetyBackupPath);
+
+    const stagedPath = `${DB_FILE}.pending-restore`;
+    fs.copyFileSync(sourcePath, stagedPath);
+
+    return { ok: true, stagedPath, safetyBackupPath };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to stage database restore.',
+    };
+  }
 }
 
 export function runDailyAutoBackup(maxBackups = 7): string | null {

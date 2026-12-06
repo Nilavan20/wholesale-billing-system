@@ -49,6 +49,7 @@ export function Login({
   const [setupPin, setSetupPin] = useState('');
   const [setupPinConfirm, setSetupPinConfirm] = useState('');
   const [trialCreds, setTrialCreds] = useState<Array<{ name: string; role: Role; pin: string }> | null>(null);
+  const [confirmResetTrial, setConfirmResetTrial] = useState(false);
 
   // Keyboard navigation support: allows typing 0-9, Backspace, Escape, and Enter directly
   useEffect(() => {
@@ -868,6 +869,102 @@ export function Login({
               <Icon name="check" size={20} />
               <span>{loading ? (lang === 'ta' ? 'உள்நுழைகிறது...' : 'Signing in...') : t('signIn')}</span>
             </button>
+
+            {status?.trialMode && (
+              <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px dashed #CBD5E1' }}>
+                {!confirmResetTrial ? (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => setConfirmResetTrial(true)}
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      background: '#FFFBEB',
+                      color: '#B45309',
+                      border: '1px solid #FDE68A',
+                      borderRadius: 12,
+                      fontSize: 13,
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lang === 'ta'
+                      ? 'டெமோவை நீக்கி உண்மையான கடையை உருவாக்கு'
+                      : 'Exit Demo & Create Your Own Shop'}
+                  </button>
+                ) : (
+                  <div
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      background: '#FEF2F2',
+                      border: '1px solid #FECACA',
+                      display: 'grid',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#991B1B', lineHeight: 1.4 }}>
+                      {lang === 'ta'
+                        ? 'அனைத்து டெமோ தரவும் அழிக்கப்பட்டு புதிய கடை அமைப்பு திரை திறக்கப்படும். தொடரவா?'
+                        : 'This will clear all demo data and open the setup screen to create your real shop.'}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={async () => {
+                          setLoading(true);
+                          setError('');
+                          try {
+                            await api.resetTrial();
+                            setConfirmResetTrial(false);
+                            setPin('');
+                            setTrialCreds(null);
+                            setSetupMode('custom');
+                            await loadStatus();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Failed to reset demo shop');
+                          } finally {
+                            setLoading(false);
+                          }
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: '9px 12px',
+                          background: '#DC2626',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {lang === 'ta' ? 'ஆம், புதிய கடை அமை' : 'Yes, Reset & Create Shop'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => setConfirmResetTrial(false)}
+                        style={{
+                          padding: '9px 12px',
+                          background: '#FFFFFF',
+                          color: '#475569',
+                          border: '1px solid #CBD5E1',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {lang === 'ta' ? 'ரத்து' : 'Cancel'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </main>

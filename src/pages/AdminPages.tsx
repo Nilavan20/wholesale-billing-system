@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-import type { Role, ShopDetailsConfig, StaffUser } from '../types';
+import type { Role, ShopDetailsConfig, StaffUser, UpdateState } from '../types';
 import { Icon } from '../components/Icon';
 
 export function StaffPage({ token }: { token: string }) {
@@ -493,6 +493,99 @@ export function SettingsPage({
   const [confirmPin, setConfirmPin] = useState('');
   const [savingPin, setSavingPin] = useState(false);
   const [downloadingBackup, setDownloadingBackup] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [backups, setBackups] = useState<Array<{ filename: string; sizeBytes: number; modifiedAt: string }>>([]);
+  const [selectedBackup, setSelectedBackup] = useState('');
+  const [restoringBackup, setRestoringBackup] = useState(false);
+
+  useEffect(() => {
+    if (role !== 'owner') return;
+    api
+      .get<{ backups: Array<{ filename: string; sizeBytes: number; modifiedAt: string }> }>('/admin/backups', token)
+      .then((res) => {
+        const list = Array.isArray(res.backups) ? res.backups : [];
+        setBackups(list);
+        if (list.length > 0) setSelectedBackup(list[0].filename);
+      })
+      .catch(() => {
+        // ignore
+      });
+  }, [role, token]);
+
+  const handleRestoreBackup = async () => {
+    if (!selectedBackup || restoringBackup) return;
+    setRestoringBackup(true);
+    try {
+      await api.post('/admin/restore-backup', { filename: selectedBackup }, token);
+      showToast(
+        lang === 'ta'
+          ? 'காப்புப் பிரதி தயாரானது. ஆப் மறுதொடக்கம் ஆகிறது...'
+          : 'Backup verified and staged. Restarting to apply restore...',
+        'success',
+      );
+      if (window.electronUpdater?.relaunchApp) {
+        await window.electronUpdater.relaunchApp();
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Restore failed.', 'error');
+      setRestoringBackup(false);
+    }
+  };
+
+  useEffect(() => {
+    const bridge = typeof window !== 'undefined' ? window.electronUpdater : undefined;
+    if (!bridge) return;
+    let active = true;
+    bridge
+      .getState()
+      .then((s) => {
+        if (active) setUpdateState(s);
+      })
+      .catch(() => {
+        // ignore
+      });
+    const unsubscribe = bridge.onStateChange((next) => {
+      if (active) setUpdateState(next);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleCheckForUpdates = async () => {
+    const bridge = typeof window !== 'undefined' ? window.electronUpdater : undefined;
+    if (!bridge || checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await bridge.checkForUpdates();
+      if (!res.ok && res.error) {
+        showToast(res.error, 'error');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Update check failed.', 'error');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    const bridge = typeof window !== 'undefined' ? window.electronUpdater : undefined;
+    if (!bridge || installingUpdate) return;
+    setInstallingUpdate(true);
+    try {
+      const res = await bridge.restartAndInstall();
+      if (!res.ok) {
+        showToast(res.error || 'Could not install update.', 'error');
+        setInstallingUpdate(false);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Update installation failed.', 'error');
+      setInstallingUpdate(false);
+    }
+  };
   const [defaultPrintFormat, setDefaultPrintFormat] = useState<'thermal' | 'a4'>(() => {
     try {
       return localStorage.getItem('wb_print_format') === 'a4' ? 'a4' : 'thermal';
@@ -803,8 +896,194 @@ export function SettingsPage({
                 </span>
               </button>
             </div>
+
+            {backups.length > 0 && (
+              <div style={{ marginTop: 8, paddingTop: 12, borderTop: '1px dashed #CBD5E1', display: 'grid', gap: 8 }}>
+                <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+                  <span>{lang === 'ta' ? 'உள்ளூர் காப்புப் பிரதியிலிருந்து மீட்டமை' : 'Restore from Local Backup'}</span>
+                  <select
+                    value={selectedBackup}
+                    onChange={(e) => setSelectedBackup(e.target.value)}
+                    style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
+                  >
+                    {backups.map((b) => (
+                      <option key={b.filename} value={b.filename}>
+                        {b.filename} ({Math.max(1, Math.round(b.sizeBytes / 1024))} KB)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div>
+                  <button
+                    type="button"
+                    className="btn-modify-large"
+                    style={{ background: '#B45309' }}
+                    disabled={restoringBackup || !selectedBackup}
+                    onClick={handleRestoreBackup}
+                  >
+                    <span>
+                      {restoringBackup
+                        ? lang === 'ta'
+                          ? 'மீட்டமைக்கிறது...'
+                          : 'Staging Restore...'
+                        : lang === 'ta'
+                          ? 'தேர்ந்தெடுத்த நகலை மீட்டமை'
+                          : 'Verify & Restore Selected Backup'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
+
+        {/* 5. Software Updates & About */}
+        <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <h3 style={{ margin: 0 }}>
+              🔄 {lang === 'ta' ? 'மென்பொருள் புதுப்பிப்புகள் (Updates)' : 'Software Updates & Version'}
+            </h3>
+            <span
+              style={{
+                padding: '4px 10px',
+                borderRadius: 999,
+                background: '#F1F5F9',
+                color: '#334155',
+                fontSize: 12,
+                fontWeight: 800,
+              }}
+            >
+              v{updateState?.currentVersion ?? '1.0.0'}
+            </span>
+          </div>
+
+          {!window.electronUpdater ? (
+            <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+              {lang === 'ta'
+                ? 'தானியங்கி புதுப்பிப்புகள் நிறுவப்பட்ட Windows டெஸ்க்டாப் செயலியில் மட்டுமே கிடைக்கும்.'
+                : 'Automatic updates are available when running the installed Windows desktop application.'}
+            </p>
+          ) : (
+            <>
+              <div style={{ fontSize: 13, color: '#475569', display: 'grid', gap: 6 }}>
+                <div>
+                  <strong>{lang === 'ta' ? 'நிலை:' : 'Status:'}</strong>{' '}
+                  {updateState?.status === 'checking' &&
+                    (lang === 'ta' ? 'புதுப்பிப்புகளைச் சரிபார்க்கிறது...' : 'Checking GitHub Releases for updates...')}
+                  {updateState?.status === 'not-available' &&
+                    (lang === 'ta' ? 'நீங்கள் சமீபத்திய பதிப்பைப் பயன்படுத்துகிறீர்கள்.' : 'You are running the latest version.')}
+                  {(updateState?.status === 'available' || updateState?.status === 'downloading') &&
+                    (lang === 'ta'
+                      ? `புதிய பதிப்பு v${updateState.availableVersion ?? ''} பதிவிறக்கப்படுகிறது (${updateState.downloadPercent}%)`
+                      : `Downloading v${updateState.availableVersion ?? ''} (${updateState.downloadPercent}%)`)}
+                  {updateState?.status === 'downloaded' &&
+                    (lang === 'ta'
+                      ? `பதிப்பு v${updateState.availableVersion ?? ''} நிறுவத் தயாராக உள்ளது.`
+                      : `Version v${updateState.availableVersion ?? ''} is downloaded and ready to install.`)}
+                  {updateState?.status === 'error' &&
+                    (updateState.error || (lang === 'ta' ? 'புதுப்பிப்புச் சரிபார்ப்பு தோல்வியடைந்தது.' : 'Update check failed.'))}
+                  {(!updateState || updateState.status === 'idle') &&
+                    (updateState?.isPackaged === false
+                      ? lang === 'ta'
+                        ? 'டெவலப்மெண்ட் பயன்முறை (நிறுவப்பட்ட ஆப்பில் மட்டுமே தானியங்கி புதுப்பிப்பு இயங்கும்).'
+                        : 'Development mode (automatic updates activate in the installed NSIS build).'
+                      : lang === 'ta'
+                        ? 'புதுப்பிப்புகளைச் சரிபார்க்க தயாராக உள்ளது.'
+                        : 'Ready to check for updates.')}
+                </div>
+                {updateState?.lastCheckedAt && (
+                  <div style={{ fontSize: 12, color: '#64748B' }}>
+                    {lang === 'ta' ? 'கடைசியாகச் சரிபார்த்தது:' : 'Last checked:'}{' '}
+                    {new Date(updateState.lastCheckedAt).toLocaleString()}
+                  </div>
+                )}
+              </div>
+
+              {(updateState?.status === 'available' || updateState?.status === 'downloading') && (
+                <div style={{ width: '100%', height: 8, borderRadius: 999, background: '#E2E8F0', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${updateState.downloadPercent}%`,
+                      height: '100%',
+                      background: '#0284C7',
+                      transition: 'width 0.2s ease',
+                    }}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
+                  <span>{lang === 'ta' ? 'புதுப்பிப்பு சேனல்:' : 'Release Channel:'}</span>
+                  <select
+                    value={updateState?.channel ?? 'stable'}
+                    onChange={async (e) => {
+                      const next = e.target.value === 'beta' ? 'beta' : 'stable';
+                      const updated = await window.electronUpdater?.setChannel(next);
+                      if (updated) setUpdateState(updated);
+                      showToast(
+                        next === 'beta'
+                          ? 'Switched to Beta pre-release channel.'
+                          : 'Switched to Stable release channel.',
+                        'success',
+                      );
+                    }}
+                    style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
+                  >
+                    <option value="stable">{lang === 'ta' ? 'நிலையானது (Stable)' : 'Stable (Recommended)'}</option>
+                    <option value="beta">{lang === 'ta' ? 'பீட்டா (Beta)' : 'Beta (Pre-release)'}</option>
+                  </select>
+                </label>
+
+                <span style={{ fontSize: 12, fontWeight: 700, color: updateState?.manifestSigningEnabled ? '#059669' : '#64748B' }}>
+                  {updateState?.manifestSigningEnabled
+                    ? '🔐 Ed25519 Manifest Verification: Active'
+                    : '🛡️ HTTPS + SHA-512 Verification Active'}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn-modify-large"
+                  style={{ background: '#0F172A' }}
+                  disabled={checkingUpdate || updateState?.status === 'checking' || updateState?.status === 'downloading'}
+                  onClick={handleCheckForUpdates}
+                >
+                  <span>
+                    {checkingUpdate || updateState?.status === 'checking'
+                      ? lang === 'ta'
+                        ? 'சரிபார்க்கிறது...'
+                        : 'Checking...'
+                      : lang === 'ta'
+                        ? 'புதுப்பிப்புகளைச் சரிபார்'
+                        : 'Check for Updates'}
+                  </span>
+                </button>
+
+                {updateState?.status === 'downloaded' && (
+                  <button
+                    type="button"
+                    className="btn-modify-large"
+                    style={{ background: '#059669' }}
+                    disabled={installingUpdate}
+                    onClick={handleInstallUpdate}
+                  >
+                    <span>
+                      {installingUpdate
+                        ? lang === 'ta'
+                          ? 'காப்புப் பிரதி எடுக்கிறது...'
+                          : 'Backing up & Restarting...'
+                        : lang === 'ta'
+                          ? `v${updateState.availableVersion ?? ''} நிறுவ மறுதொடக்கம் செய்`
+                          : `Restart & Install v${updateState.availableVersion ?? ''}`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

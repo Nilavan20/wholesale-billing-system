@@ -532,7 +532,6 @@ export function Sale({
     balance: 0,
     cans: 0,
     credit_limit: 0,
-    customer_type: 'retail',
   };
 
   const handleWalkInQuickStart = () => {

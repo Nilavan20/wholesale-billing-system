@@ -153,6 +153,13 @@ export const api = {
     });
   },
 
+  resetTrial(): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/auth/reset-trial', {
+      method: 'POST',
+      body: {},
+    });
+  },
+
   signIn(pin: string, roleOrStaffId: string, staffId?: string): Promise<AuthSessionResponse> {
     return request<AuthSessionResponse>('/auth/login', {
       method: 'POST',

@@ -4,6 +4,7 @@ import type { IconName, Role, Screen } from '../types';
 import { Icon } from './Icon';
 import { LanguageButton } from './LanguageButton';
 import { Logo } from './Logo';
+import { UpdateBanner } from './UpdateBanner';
 
 export function Shell({
   screen,
@@ -261,6 +262,8 @@ export function Shell({
             </button>
           </div>
         </header>
+
+        <UpdateBanner />
 
         {/* Content Canvas */}
         <main className="wbm-canvas">
