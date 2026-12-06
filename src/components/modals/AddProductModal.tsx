@@ -35,6 +35,7 @@ export function AddProductModal({
   const [unit, setUnit] = useState<'bottle' | 'can' | 'case' | 'pack' | 'unit'>('bottle');
   const [sellingPrice, setSellingPrice] = useState('');
   const [buyingCost, setBuyingCost] = useState('');
+  const [discountPerUnit, setDiscountPerUnit] = useState('');
   const [openingQty, setOpeningQty] = useState('0');
   const [lowStockLimit, setLowStockLimit] = useState('10');
   // Explicit returnable flag — NEVER auto-checked just because unit === 'can' or name has 'can'!
@@ -61,6 +62,7 @@ export function AddProductModal({
     // Selling price, buying cost, and opening qty are deliberately empty / 0 so staff enters real figures!
     setSellingPrice('');
     setBuyingCost('');
+    setDiscountPerUnit('');
     setOpeningQty('0');
     setLowStockLimit('10');
   }, [isOpen, preset]);
@@ -92,6 +94,20 @@ export function AddProductModal({
       return;
     }
 
+    const discountVal = discountPerUnit.trim() === '' ? 0 : Number(discountPerUnit);
+    if (isNaN(discountVal) || discountVal < 0) {
+      setError(lang === 'ta' ? 'சரியான தள்ளுபடி தொகை உள்ளிடவும்' : 'Enter a valid discount amount');
+      return;
+    }
+    if (priceVal !== null && discountVal > priceVal) {
+      setError(
+        lang === 'ta'
+          ? 'ஒரு பொருளுக்கான தள்ளுபடி விற்பனை விலையை விட அதிகமாக இருக்க முடியாது'
+          : 'Discount per unit cannot exceed selling price',
+      );
+      return;
+    }
+
     if (qtyNum > 0 && costVal === null) {
       setError(
         lang === 'ta'
@@ -114,6 +130,7 @@ export function AddProductModal({
           unit,
           selling_price: priceVal,
           buying_price: costVal,
+          discount: discountVal,
           opening_qty: qtyNum,
           low_stock_limit: Number(lowStockLimit) || 10,
           is_returnable: isReturnable,

@@ -1,5 +1,4 @@
 import { useApp } from '../context/AppContext';
-import { Icon } from './Icon';
 
 export function Logo({
   compact = false,
@@ -16,7 +15,14 @@ export function Logo({
 
   return (
     <div className={`logo ${compact ? 'compact' : ''}`}>
-      <span className="logo-mark" aria-hidden="true" />
+      <img
+        className="logo-mark"
+        src="/logo.png"
+        alt=""
+        width={compact ? 34 : 42}
+        height={compact ? 34 : 42}
+        style={{ borderRadius: 10, objectFit: 'cover' }}
+      />
       {!compact && (
         <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
           <strong
