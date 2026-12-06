@@ -1,40 +1,54 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Water Business Manager - Desktop App
+title Lanka Pure Springs Billing
 
-echo =====================================================================
-echo       Water Business Manager - Desktop Application
-echo =====================================================================
-echo.
+rem Desktop-style start: runs the server and opens the app in its own window
+rem (no tabs, no address bar). Closing that window stops the server after about 10 seconds.
+rem No Electron, no build step.
 
-if not exist "%~dp0node_modules" (
-    echo [INFO] Installing dependencies...
+if not exist "node_modules" (
+    echo Installing packages, please wait...
     call npm install --legacy-peer-deps
     if errorlevel 1 (
-        echo [ERROR] Failed to install dependencies.
-        pause
+        echo Install failed.
+        if /i not "%~1"=="hidden" pause
         exit /b 1
     )
 )
 
-if not exist "%~dp0dist\index.html" goto do_build
-if not exist "%~dp0dist-server\server.mjs" goto do_build
-goto launch_app
+set "APPURL=http://localhost:3000"
+set "BROWSER="
+if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "BROWSER=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not defined BROWSER if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "BROWSER=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if not defined BROWSER if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "BROWSER=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined BROWSER if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "BROWSER=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 
-:do_build
-echo [INFO] Building Desktop App bundle...
-call npm run build:desktop
-if errorlevel 1 (
-    echo [ERROR] Build failed.
-    pause
-    exit /b 1
-)
+rem If the server is already running, only open the window.
+netstat -ano | findstr ":3000 " | findstr "LISTENING" >nul
+if not errorlevel 1 goto openwindow
 
-:launch_app
-set "SHORTCUT=%USERPROFILE%\Desktop\Water Business Manager.lnk"
-if not exist "%SHORTCUT%" (
-    powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('%SHORTCUT%'); $s.TargetPath = '%~dp0start-desktop.bat'; $s.WorkingDirectory = '%~dp0'; $s.Description = 'Water Business Manager Desktop App'; $s.Save()" >nul 2>nul
+set "EXIT_ON_CLOSE=1"
+start "Billing server" /min cmd /c npm run dev
+
+set /a TRIES=0
+:waitserver
+set /a TRIES+=1
+if %TRIES% gtr 90 goto failed
+curl -s -o nul %APPURL%/api/health
+if not errorlevel 1 goto openwindow
+timeout /t 1 /nobreak >nul
+goto waitserver
+
+:openwindow
+if defined BROWSER (
+    start "" "%BROWSER%" --app=%APPURL%
+) else (
+    start "" %APPURL%
 )
-echo [INFO] Launching Water Business Manager Desktop App...
-call npx electron .
+exit /b 0
+
+:failed
+echo The server did not start. Check the "Billing server" window for the error.
+if /i not "%~1"=="hidden" pause
+exit /b 1

@@ -275,6 +275,8 @@ export function initDatabase(): void {
   safeAlter(`ALTER TABLE stock_batches ADD COLUMN batch_number INTEGER NOT NULL DEFAULT 1`);
   safeAlter(`ALTER TABLE stock_batches ADD COLUMN selling_price_cents INTEGER NOT NULL DEFAULT 0`);
   safeAlter(`ALTER TABLE customers ADD COLUMN credit_limit_cents INTEGER NOT NULL DEFAULT 0`);
+  safeAlter(`ALTER TABLE customers ADD COLUMN customer_type TEXT NOT NULL DEFAULT 'wholesale'`);
+  safeAlter(`ALTER TABLE products ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0`);
 }
 
 export function getNextBatchNumber(productTypeId: string): number {
@@ -808,7 +810,7 @@ export function seedDisposableTrialScenario(): {
         id: 'CUST-001',
         name: 'Murugan Stores',
         nameTa: 'முருகன் ஸ்டோர்ஸ்',
-        phone: '077-412-8890',
+        phone: '0774128890',
         address: 'Hospital Road, Jaffna',
         balanceCents: 50000, // Rs. 500.00 prior debt (matches Phase 1B gate example!)
         cans: [
@@ -820,7 +822,7 @@ export function seedDisposableTrialScenario(): {
         id: 'CUST-002',
         name: 'Nallur Bakery & Tea',
         nameTa: 'நல்லூர் பேக்கரி & தேநீர் கடை',
-        phone: '071-890-2214',
+        phone: '0718902214',
         address: 'Point Pedro Road, Nallur',
         balanceCents: 10000, // Rs. 100.00 prior debt (matches Phase 1B gate example 2!)
         cans: [{ typeId: 'PRD-19L-FILLED', qty: 3 }],
@@ -829,7 +831,7 @@ export function seedDisposableTrialScenario(): {
         id: 'CUST-003',
         name: 'Central Traders Wholesale',
         nameTa: 'சென்ட்ரல் டிரேடர்ஸ்',
-        phone: '076-331-9045',
+        phone: '0763319045',
         address: 'Stanley Road, Jaffna',
         balanceCents: 0,
         cans: [],
@@ -860,7 +862,7 @@ export function seedDisposableTrialScenario(): {
       customerId: 'CUST-003',
       customerName: 'Central Traders Wholesale',
       customerNameTa: 'சென்ட்ரல் டிரேடர்ஸ்',
-      customerPhone: '076-331-9045',
+      customerPhone: '0763319045',
       customerAddress: 'Stanley Road, Jaffna',
       staffId: 'STF-MGR',
       staffName: 'Kavitha Selvam',
@@ -969,6 +971,54 @@ export function createDatabaseBackup(targetPath: string): void {
   }
   const escaped = resolved.replace(/'/g, "''");
   db.exec(`VACUUM INTO '${escaped}';`);
+}
+
+/**
+ * Demo shop only: saves a full copy of the demo data to data/demo-archive/, then clears the shop
+ * so the owner can set up the real one. Refuses (409) unless trial mode is on, and clears nothing
+ * if the copy could not be saved.
+ */
+export function archiveAndResetTrialShop(): { archivedTo: string } {
+  if (!isTrialModeActive()) {
+    throw Object.assign(new Error('Demo mode is not active. Nothing was cleared.'), { statusCode: 409 });
+  }
+
+  const stamp = getColomboTimestamp().slice(0, 19).replace(' ', '_').replace(/:/g, '-');
+  const archivedTo = path.join(path.dirname(DB_FILE), 'demo-archive', `demo-${stamp}.db`);
+  createDatabaseBackup(archivedTo);
+  if (!fs.existsSync(archivedTo) || fs.statSync(archivedTo).size === 0) {
+    throw new Error('Could not save a copy of the demo data, so nothing was cleared.');
+  }
+
+  const tables = (
+    db
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+      .all() as Array<{ name: string }>
+  )
+    .map((r) => r.name)
+    .filter((name) => name !== 'app_meta' && name !== 'shop_details');
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    // The audit log is append-only; drop its delete guard only for this reset (initDatabase puts it back).
+    db.exec('DROP TRIGGER IF EXISTS audit_log_no_delete;');
+    withTransaction(() => {
+      for (const name of tables) {
+        db.exec(`DELETE FROM "${name}"`);
+      }
+      db.prepare(`DELETE FROM app_meta WHERE key = 'trial_mode'`).run();
+      db.prepare(
+        `UPDATE shop_details
+         SET name_en = '', name_ta = '', address_en = '', address_ta = '', phone = '', tax_id = '', updated_at = NULL
+         WHERE id = 1`
+      ).run();
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+    initDatabase();
+  }
+
+  return { archivedTo };
 }
 
 export function runDailyAutoBackup(maxBackups = 7): string | null {

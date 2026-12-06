@@ -60,3 +60,10 @@ data/*.db-shm
 # IDE files
 .vscode/
 .idea/
+
+# Nightly database backups (contain shop data)
+backups/
+saved/
+
+# Saved copies of demo shop data (from Exit Demo)
+data/demo-archive/

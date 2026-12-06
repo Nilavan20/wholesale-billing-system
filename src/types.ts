@@ -53,6 +53,7 @@ export interface Product {
   name: string;
   ta: string;
   price: number | null;
+  discount?: number; // per-unit discount in Rs. (applied automatically when sold)
   stock: number;
   unit: string;
   sku?: string;
@@ -81,6 +82,7 @@ export interface Customer {
   balance: number;
   cans: number;
   credit_limit?: number;
+  customer_type?: 'wholesale' | 'retail';
   is_active?: boolean;
   container_types?: ContainerHolding[];
 }

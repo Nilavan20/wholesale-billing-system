@@ -1451,6 +1451,7 @@ export function Payments({
                       <span className="cash-box-prefix">Rs.</span>
                       <input
                         type="number"
+                        min="0"
                         value={correctedAmount}
                         onChange={(e) => setCorrectedAmount(e.target.value)}
                         placeholder={lang === 'ta' ? 'எ.கா. 2000' : 'e.g. 2000'}

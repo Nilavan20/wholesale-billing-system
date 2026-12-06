@@ -37,6 +37,7 @@ export function Customers({
   const [editPhone, setEditPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
   const [editCreditLimit, setEditCreditLimit] = useState('');
+  const [editType, setEditType] = useState<'wholesale' | 'retail'>('wholesale');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -64,6 +65,7 @@ export function Customers({
           balance: Number(row.balance ?? 0),
           cans: Number(row.cans ?? 0),
           credit_limit: Number(row.credit_limit ?? 0),
+          customer_type: row.customer_type === 'retail' ? 'retail' : 'wholesale',
           is_active: row.is_active !== false,
         }));
         setCustomers(mapped);
@@ -110,7 +112,8 @@ export function Customers({
     if (selected && selected.id) {
       setEditName(selected.name || '');
       setEditNameTa(selected.name_ta || '');
-      setEditPhone(selected.phone || '');
+      setEditPhone((selected.phone || '').replace(/\D/g, '').slice(0, 10));
+      setEditType(selected.customer_type === 'retail' ? 'retail' : 'wholesale');
       setEditAddress(selected.address || '');
       setEditCreditLimit(String(selected.credit_limit || 0));
       setIsEditing(false);
@@ -125,6 +128,14 @@ export function Customers({
       setEditError(lang === 'ta' ? 'பெயர் தேவை' : 'Customer name is required');
       return;
     }
+    if (editPhone && !/^0\d{9}$/.test(editPhone)) {
+      setEditError(lang === 'ta' ? 'தொலைபேசி எண் சரியாக 10 இலக்கங்கள் (0 உடன் தொடங்க வேண்டும்)' : 'Phone number must be exactly 10 digits, starting with 0');
+      return;
+    }
+    if (!editAddress.trim()) {
+      setEditError(lang === 'ta' ? 'முகவரி கட்டாயம் தேவை' : 'Address is required');
+      return;
+    }
     setSavingEdit(true);
     setEditError(null);
     try {
@@ -134,8 +145,9 @@ export function Customers({
           customer_id: selected.id,
           name: editName.trim(),
           name_ta: editNameTa.trim(),
-          phone: editPhone.trim(),
+          phone: editPhone,
           address: editAddress.trim(),
+          customer_type: editType,
           credit_limit: Number(editCreditLimit) || 0,
         },
         token,
@@ -337,6 +349,7 @@ export function Customers({
               <button
                 type="button"
                 className="btn-add-customer-quick"
+                data-tour="cust-add"
                 onClick={() => setShowAddModal(true)}
                 style={{
                   display: 'flex',
@@ -374,7 +387,13 @@ export function Customers({
                     <b style={{ wordBreak: 'break-word', whiteSpace: 'normal' }}>
                       {lang === 'ta' && c.name_ta ? c.name_ta : c.name}
                     </b>
-                    <small style={{ color: '#64748b' }}>{c.phone || 'No phone'}</small>
+                    <small style={{ color: '#64748b' }}>
+                      {c.phone || 'No phone'}
+                      {' · '}
+                      <span style={{ fontWeight: 800, color: c.customer_type === 'retail' ? '#d97706' : '#0284c7' }}>
+                        {c.customer_type === 'retail' ? (lang === 'ta' ? 'சில்லறை' : 'Retail') : (lang === 'ta' ? 'மொத்தம்' : 'Wholesale')}
+                      </span>
+                    </small>
                   </span>
                   <div style={{ textAlign: 'right', whiteSpace: 'nowrap', marginLeft: 8 }}>
                     <strong className={c.balance > 0 ? 'debt' : 'credit'}>
@@ -515,6 +534,20 @@ export function Customers({
                       <span style={{ fontSize: 13, color: '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Icon name="phone" size={14} />
                         <strong>{selected.phone || (lang === 'ta' ? 'தொலைபேசி எண் இல்லை' : 'No phone added')}</strong>
+                        <span
+                          style={{
+                            marginLeft: 6,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            background: selected.customer_type === 'retail' ? '#fffbeb' : '#f0f9ff',
+                            color: selected.customer_type === 'retail' ? '#d97706' : '#0284c7',
+                            border: `1px solid ${selected.customer_type === 'retail' ? '#fde68a' : '#bae6fd'}`,
+                          }}
+                        >
+                          {selected.customer_type === 'retail' ? (lang === 'ta' ? 'சில்லறை' : 'Retail') : (lang === 'ta' ? 'மொத்தம்' : 'Wholesale')}
+                        </span>
                       </span>
                       {selected.address && (
                         <span style={{ fontSize: 12, color: '#64748b' }}>{selected.address}</span>
@@ -632,7 +665,9 @@ export function Customers({
                       <span>{lang === 'ta' ? 'தொலைபேசி எண்:' : 'Phone Number:'}</span>
                       <input
                         value={editPhone}
-                        onChange={(e) => setEditPhone(e.target.value)}
+                        onChange={(e) => setEditPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                        inputMode="numeric"
+                        maxLength={10}
                         style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}
                       />
                     </label>
@@ -647,13 +682,39 @@ export function Customers({
                     </label>
                   </div>
                   <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-                    <span>{lang === 'ta' ? 'முகவரி:' : 'Address:'}</span>
+                    <span>{lang === 'ta' ? 'முகவரி *' : 'Address *'}</span>
                     <input
+                      required
                       value={editAddress}
                       onChange={(e) => setEditAddress(e.target.value)}
                       style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1' }}
                     />
                   </label>
+                  <div style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+                    <span>{lang === 'ta' ? 'வாடிக்கையாளர் வகை *' : 'Customer Type *'}</span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {(['wholesale', 'retail'] as const).map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setEditType(value)}
+                          style={{
+                            flex: 1,
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            border: editType === value ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                            background: editType === value ? '#f0f9ff' : '#ffffff',
+                            color: editType === value ? '#0284c7' : '#475569',
+                          }}
+                        >
+                          {editType === value ? '✓ ' : ''}
+                          {value === 'wholesale' ? (lang === 'ta' ? 'மொத்தம்' : 'Wholesale') : (lang === 'ta' ? 'சில்லறை' : 'Retail')}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div style={{ display: 'flex', gap: 10 }}>
                     <button type="button" className="btn-cancel" onClick={() => setIsEditing(false)}>
                       {lang === 'ta' ? 'ரத்து' : 'Cancel'}

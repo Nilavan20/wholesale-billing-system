@@ -29,6 +29,7 @@ export function EditProductModal({
   const [unit, setUnit] = useState('bottle');
   const [sellingPrice, setSellingPrice] = useState('');
   const [buyingCost, setBuyingCost] = useState('');
+  const [discountPerUnit, setDiscountPerUnit] = useState('');
   const [lowStockLimit, setLowStockLimit] = useState('10');
   const [isReturnable, setIsReturnable] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -43,6 +44,7 @@ export function EditProductModal({
     setSellingPrice(product.price !== null && product.price !== undefined ? String(product.price) : '');
     setBuyingCost(product.buying_price !== null && product.buying_price !== undefined ? String(product.buying_price) : '');
     setLowStockLimit(String(product.low_stock_limit ?? 10));
+    setDiscountPerUnit(product.discount ? String(product.discount) : '');
     setIsReturnable(Boolean(product.is_returnable));
     setConfirmArchive(false);
     setError(null);
@@ -59,6 +61,15 @@ export function EditProductModal({
 
     const priceVal = sellingPrice.trim() === '' ? null : Number(sellingPrice);
     const costVal = buyingCost.trim() === '' ? null : Number(buyingCost);
+    const discountVal = discountPerUnit.trim() === '' ? 0 : Number(discountPerUnit);
+    if (isNaN(discountVal) || discountVal < 0) {
+      setError(lang === 'ta' ? 'சரியான தள்ளுபடி உள்ளிடவும்' : 'Enter a valid discount');
+      return;
+    }
+    if (priceVal !== null && discountVal > priceVal) {
+      setError(lang === 'ta' ? 'தள்ளுபடி விற்பனை விலையை விட அதிகமாக இருக்கக் கூடாது' : 'Discount per unit cannot be more than the selling price');
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -71,6 +82,7 @@ export function EditProductModal({
           ta: nameTa.trim() || name.trim(),
           unit,
           selling_price: priceVal,
+          discount: discountVal,
           buying_price: costVal,
           low_stock_limit: Number(lowStockLimit) || 10,
           is_returnable: isReturnable,
@@ -166,6 +178,19 @@ export function EditProductModal({
               />
             </label>
           </div>
+
+          <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+            <span>{lang === 'ta' ? 'ஒரு பொருளுக்கான தள்ளுபடி (Rs.)' : 'Discount per unit (Rs.)'}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={discountPerUnit}
+              onChange={(e) => setDiscountPerUnit(e.target.value)}
+              placeholder="0"
+              style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }}
+            />
+          </label>
 
           <div className="form-row-2">
             <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>

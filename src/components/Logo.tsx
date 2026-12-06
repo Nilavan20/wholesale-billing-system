@@ -1,5 +1,4 @@
 import { useApp } from '../context/AppContext';
-import { Icon } from './Icon';
 
 export function Logo({
   compact = false,
@@ -16,7 +15,7 @@ export function Logo({
 
   return (
     <div className={`logo ${compact ? 'compact' : ''}`}>
-      <span
+      <img
         className="logo-mark"
         src="/logo.png"
         alt=""

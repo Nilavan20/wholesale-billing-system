@@ -146,6 +146,7 @@ export function Shell({
               <button
                 key={item.id}
                 type="button"
+                data-tour={`nav-${item.id}`}
                 className={`wbm-nav-item ${isActive ? 'active' : ''}`}
                 onClick={() => navigateAndCloseMobile(item.id)}
                 title={itemTitle}

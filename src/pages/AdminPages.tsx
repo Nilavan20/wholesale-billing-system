@@ -355,52 +355,6 @@ export function ShopDetailsPage({
           <span>{saving ? '...' : lang === 'ta' ? 'கடை விவரங்களைச் சேமி' : 'Save Shop Details'}</span>
         </button>
       </form>
-
-      <div className="workflow-card narrow" style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <b style={{ fontSize: 15, color: '#0F172A', display: 'block' }}>
-            {lang === 'ta' ? 'தரவுத்தளப் பாதுகாப்பு & காப்புப்பிரதி' : 'Database Safety & Backup'}
-          </b>
-          <small style={{ color: '#64748B' }}>
-            {lang === 'ta'
-              ? 'உங்கள் முழு கடைத் தரவுத்தளத்தையும் (.db) பாதுகாப்பாகப் பதிவிறக்கவும்.'
-              : 'Download a consistent snapshot of your shop SQLite database (.db).'}
-          </small>
-        </div>
-        <button
-          type="button"
-          className="btn-modify-large"
-          onClick={async () => {
-            try {
-              const res = await fetch('/api/backup/download', {
-                headers: { Authorization: `Bearer ${token}` },
-              });
-              if (!res.ok) throw new Error('Backup download failed');
-              const blob = await res.blob();
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `wholesale-billing-backup-${new Date().toISOString().slice(0, 10)}.db`;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              URL.revokeObjectURL(url);
-              showToast(
-                lang === 'ta' ? 'காப்புப்பிரதி பதிவிறக்கப்பட்டது.' : 'Database backup downloaded.',
-                'success',
-              );
-            } catch {
-              showToast(
-                lang === 'ta' ? 'காப்புப்பிரதி பதிவிறக்க முடியவில்லை.' : 'Failed to download backup.',
-                'error',
-              );
-            }
-          }}
-        >
-          <Icon name="download" size={16} />
-          <span>{lang === 'ta' ? 'காப்புப்பிரதி பதிவிறக்கு' : 'Download DB Backup'}</span>
-        </button>
-      </div>
     </div>
   );
 }
