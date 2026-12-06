@@ -153,6 +153,13 @@ export const api = {
     });
   },
 
+  exitDemo(pin: string): Promise<{ ok: boolean; archivedTo?: string }> {
+    return request<{ ok: boolean; archivedTo?: string }>('/auth/exit-demo', {
+      method: 'POST',
+      body: { pin },
+    });
+  },
+
   signIn(pin: string, roleOrStaffId: string, staffId?: string): Promise<AuthSessionResponse> {
     return request<AuthSessionResponse>('/auth/login', {
       method: 'POST',

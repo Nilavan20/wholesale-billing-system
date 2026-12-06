@@ -57,6 +57,8 @@ export function Sale({
   const [cashReceived, setCashReceived] = useState<string>('');
   const [cashManuallyOverridden, setCashManuallyOverridden] = useState<boolean>(false);
   const [discountInput, setDiscountInput] = useState('');
+  // Per-item discount (Rs. each) typed for this bill only; empty entry = the product's saved discount.
+  const [itemDiscounts, setItemDiscounts] = useState<Record<string, string>>({});
   const [applyToOldDebt, setApplyToOldDebt] = useState<boolean>(true);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [returnCanType, setReturnCanType] = useState('');
@@ -94,9 +96,25 @@ export function Sale({
   }, 0);
 
   const subtotal = subtotalCents / 100;
-  const discount = Number(discountInput) || 0;
-  const discountCents = Math.round(discount * 100);
+  // Each item's discount defaults to the product's saved value and can be changed per bill.
+  // The invoice only ever receives ONE combined discount value.
+  const itemDiscountText = (p: Product) =>
+    itemDiscounts[getProductKey(p)] ?? (p.discount ? String(p.discount) : '');
+  const itemDiscountCentsEach = (p: Product) => Math.round((Number(itemDiscountText(p)) || 0) * 100);
+  const isBadItemDiscount = (p: Product) =>
+    !/^\d*(?:\.\d{0,2})?$/.test(itemDiscountText(p)) ||
+    itemDiscountCentsEach(p) > Math.round((p.price || 0) * 100);
+  const cartProducts = products.filter((p) => (cart[getProductKey(p)] || 0) > 0 && p.price !== null);
+  const invalidItemDiscount = cartProducts.some(isBadItemDiscount);
+  const productDiscountCents = cartProducts.reduce(
+    (sum, p) => sum + itemDiscountCentsEach(p) * cart[getProductKey(p)],
+    0,
+  );
+  const extraDiscountCents = Math.round((Number(discountInput) || 0) * 100);
+  const discountCents = productDiscountCents + extraDiscountCents;
+  const discount = discountCents / 100;
   const invalidDiscount =
+    invalidItemDiscount ||
     !/^\d*(?:\.\d{0,2})?$/.test(discountInput) || discountCents > subtotalCents;
   const totalCents = subtotalCents - (invalidDiscount ? 0 : discountCents);
   const total = totalCents / 100;
@@ -129,6 +147,7 @@ export function Sale({
             name: String(row.name || 'Product'),
             ta: String(row.ta || row.name || 'Product'),
             price: row.price !== null && row.price !== undefined ? Number(row.price) : null,
+            discount: Number(row.discount ?? 0),
             stock: Number(row.stock ?? 0),
             unit: String(row.unit || (isCan ? 'can' : 'bottle')),
             sku: row.sku ? String(row.sku) : '',
@@ -429,6 +448,7 @@ export function Sale({
           );
 
       const invoice = toInvoice(res.receipt);
+      window.dispatchEvent(new CustomEvent('demo-bill-saved'));
       speak('Invoice saved and stock updated', 'பில் சேமிக்கப்பட்டு சரக்கு புதுப்பிக்கப்பட்டது');
       showToast(
         lang === 'ta'
@@ -446,6 +466,7 @@ export function Sale({
       if (!retry) {
         setCart({});
         setDiscountInput('');
+        setItemDiscounts({});
         setPayMode('cash');
         setPaymentMethod('cash');
         setApplyToOldDebt(true);
@@ -589,6 +610,7 @@ export function Sale({
         return;
       }
       setCart(nextCart);
+      setItemDiscounts({});
       setEditingQty(nextEditing);
       setStalePriceNotice(null);
       showToast(
@@ -774,6 +796,7 @@ export function Sale({
               <button
                 type="button"
                 className="btn-add-customer-quick"
+                data-tour="sale-new-customer"
                 onClick={() => setShowAddCustomerModal(true)}
                 title={lang === 'ta' ? 'புதிய வாடிக்கையாளர்' : 'Add New Customer'}
               >
@@ -823,7 +846,7 @@ export function Sale({
               </div>
             )}
 
-            <div className="choice-list inside-scroll">
+            <div className="choice-list inside-scroll" data-tour="sale-customers">
               {customerError && (
                 <p role="alert">
                   {lang === 'ta' ? 'வாடிக்கையாளர்களை ஏற்ற முடியவில்லை' : 'Could not load customers'}
@@ -933,6 +956,7 @@ export function Sale({
                     type="button"
                     className="primary-action"
                     onClick={() => setStep(2)}
+                    data-tour="sale-to-items"
                     style={{ width: '100%' }}
                   >
                     <Icon name="sale" size={20} />
@@ -1343,6 +1367,7 @@ export function Sale({
                 <button
                   type="button"
                   className="next-step-btn"
+                  data-tour="sale-to-pay"
                   disabled={!subtotal || hasMissingCartItems}
                   onClick={() => setStep(3)}
                 >
@@ -1373,14 +1398,15 @@ export function Sale({
             </div>
 
             <div
+              data-tour="sale-discount"
               style={{
                 background: '#f8fafc',
                 borderRadius: 10,
                 padding: '8px 12px',
                 border: '1px solid #e2e8f0',
                 marginBottom: 12,
-                maxHeight: 160,
-                overflowY: 'auto',
+                // Show every item in full; the whole column scrolls instead of squeezing this list.
+                flexShrink: 0,
               }}
             >
               {Object.entries(cart)
@@ -1388,24 +1414,47 @@ export function Sale({
                 .map(([key, q]) => {
                   const prod = products.find((p) => getProductKey(p) === key);
                   if (!prod) return null;
+                  const bad = isBadItemDiscount(prod);
                   return (
-                    <div
-                      key={key}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        padding: '5px 0',
-                        borderBottom: '1px dashed #f1f5f9',
-                        fontSize: 13,
-                      }}
-                    >
-                      <span>
-                        {lang === 'ta' ? prod.ta : prod.name}{' '}
-                        <small style={{ color: '#64748b' }}>
-                          × {q} {prod.unit}
-                        </small>
-                      </span>
-                      <b className="tabular-nums">{formatMoney((prod.price || 0) * q)}</b>
+                    <div key={key} style={{ padding: '6px 0', borderBottom: '1px dashed #cbd5e1', fontSize: 15 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ fontWeight: 800 }}>
+                          {lang === 'ta' ? prod.ta : prod.name}{' '}
+                          <small style={{ color: '#334155', fontSize: 14 }}>
+                            × {q} {prod.unit}
+                          </small>
+                        </span>
+                        <b className="tabular-nums">{formatMoney((prod.price || 0) * q)}</b>
+                      </div>
+                      <label
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, color: '#047857' }}
+                      >
+                        <span>{lang === 'ta' ? 'ஒன்றுக்கு தள்ளுபடி (Rs.)' : 'Discount each (Rs.)'}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={prod.price || 0}
+                          step="0.01"
+                          value={itemDiscountText(prod)}
+                          placeholder="0"
+                          aria-invalid={bad}
+                          onChange={(e) =>
+                            setItemDiscounts((prev) => ({ ...prev, [key]: e.target.value.replace(/-/g, '') }))
+                          }
+                          style={{
+                            width: 90,
+                            padding: '7px 10px',
+                            fontSize: 15,
+                            borderRadius: 6,
+                            border: bad ? '2px solid #dc2626' : '1px solid #cbd5e1',
+                          }}
+                        />
+                        <b className="tabular-nums" style={{ marginLeft: 'auto' }}>
+                          {!bad && itemDiscountCentsEach(prod) > 0
+                            ? `-${formatMoney((itemDiscountCentsEach(prod) * q) / 100)}`
+                            : ''}
+                        </b>
+                      </label>
                     </div>
                   );
                 })}
@@ -1413,7 +1462,7 @@ export function Sale({
 
             <label className="large-cash-box" style={{ marginBottom: 10 }}>
               <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                {lang === 'ta' ? 'தள்ளுபடி (Rs.)' : 'Discount (Rs.)'}
+                {lang === 'ta' ? 'கூடுதல் தள்ளுபடி (Rs.)' : 'Extra Discount (Rs.)'}
               </span>
               <input
                 type="number"
@@ -1421,15 +1470,36 @@ export function Sale({
                 max={subtotal}
                 step="0.01"
                 value={discountInput}
-                onChange={(e) => setDiscountInput(e.target.value)}
+                onChange={(e) => setDiscountInput(e.target.value.replace(/-/g, ''))}
                 placeholder="0"
               />
             </label>
+            {productDiscountCents > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: '#047857',
+                  marginBottom: 10,
+                }}
+              >
+                <span>{lang === 'ta' ? 'பொருள் தள்ளுபடி' : 'Item discounts'}</span>
+                <b className="tabular-nums">-{formatMoney(productDiscountCents / 100)}</b>
+              </div>
+            )}
+            {(productDiscountCents > 0 || extraDiscountCents > 0) && !invalidDiscount && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, marginBottom: 10 }}>
+                <span>{lang === 'ta' ? 'மொத்த தள்ளுபடி' : 'Total discount'}</span>
+                <b className="tabular-nums">-{formatMoney(discount)}</b>
+              </div>
+            )}
             {invalidDiscount && (
               <p role="alert" style={{ color: '#dc2626', fontSize: 12, fontWeight: 700 }}>
                 {lang === 'ta'
-                  ? 'தள்ளுபடி கூட்டுத்தொகையை விட அதிகமாக இருக்கக் கூடாது.'
-                  : 'Enter a discount no greater than the subtotal.'}
+                  ? 'தள்ளுபடி விலையையோ கூட்டுத்தொகையையோ விட அதிகமாக இருக்கக் கூடாது.'
+                  : 'A discount cannot be more than the item price or the subtotal.'}
               </p>
             )}
 
@@ -1719,7 +1789,7 @@ export function Sale({
                       step="0.01"
                       value={cashReceived}
                       onChange={(e) => {
-                        setCashReceived(e.target.value);
+                        setCashReceived(e.target.value.replace(/-/g, ''));
                         setCashManuallyOverridden(true);
                       }}
                       placeholder={String(total)}
@@ -1901,6 +1971,7 @@ export function Sale({
                   hasMissingCartItems
                 }
                 onClick={() => saveInvoice()}
+                data-tour="sale-save"
               >
                 <Icon name="check" size={22} />
                 <span>
