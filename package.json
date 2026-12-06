@@ -19,6 +19,7 @@
   "build": {
     "appId": "com.waterbusinessmanager.app",
     "productName": "Water Business Manager",
+    "asar": false,
     "directories": {
       "output": "release"
     },

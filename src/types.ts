@@ -81,6 +81,7 @@ export interface Customer {
   balance: number;
   cans: number;
   credit_limit?: number;
+  customer_type?: 'wholesale' | 'retail';
   is_active?: boolean;
   container_types?: ContainerHolding[];
 }
