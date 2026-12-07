@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "water-business-manager",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -29,6 +29,7 @@
       "dist-server/**/*",
       "electron/main.cjs",
       "electron/preload.cjs",
+      "electron/startup-helpers.cjs",
       "electron/updater.cjs",
       "electron/updater-public-key.cjs",
       "package.json"

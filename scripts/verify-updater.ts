@@ -32,6 +32,7 @@ const {
 } = await import('../src/server/db.ts');
 const { signManifestBytes, verifyManifestBytes } = await import('./sign-manifest.mjs');
 const { createUpdaterController } = require('../electron/updater.cjs');
+const { migrateLegacyUserData, waitForServerReady } = require('../electron/startup-helpers.cjs');
 
 class MockAutoUpdater extends EventEmitter {
   autoDownload = false;
@@ -71,13 +72,17 @@ async function run() {
   assert.equal(publishCfg.releaseType, 'release');
   assert.ok(pkg.build.win.target.includes('nsis'));
   assert.ok(pkg.build.files.includes('electron/preload.cjs'));
+  assert.ok(pkg.build.files.includes('electron/startup-helpers.cjs'));
   assert.ok(pkg.build.files.includes('electron/updater.cjs'));
   assert.ok(pkg.build.files.includes('electron/updater-public-key.cjs'));
+  assert.equal(pkg.name, 'water-business-manager');
 
   const mainSource = fs.readFileSync(path.resolve('electron/main.cjs'), 'utf8');
   assert.match(mainSource, /contextIsolation:\s*true/);
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /preload:\s*path\.join\(__dirname,\s*'preload\.cjs'\)/);
+  assert.match(mainSource, /app\.setName\('Water Business Manager'\)/);
+  assert.match(mainSource, /if\s*\(!gotLock\)\s*\{[\s\S]*app\.quit\(\);[\s\S]*\}\s*else\s*\{[\s\S]*app\.whenReady\(\)/);
 
   const updaterSource = fs.readFileSync(path.resolve('electron/updater.cjs'), 'utf8');
   assert.doesNotMatch(updaterSource, /verifyUpdateCodeSignature\s*:\s*false/);
@@ -261,6 +266,58 @@ async function run() {
   console.log('  [PASS] Download, postpone, backup guard & restart-to-install verified');
 
   controller.dispose();
+
+  // 8. Startup helpers: waitForServerReady, port-occupied fallback, and legacy userData migration
+  const http = await import('node:http');
+  const blocker = http.createServer((_req, res) => res.end('busy'));
+  await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  const occupiedPort = (blocker.address() as { port: number }).port;
+
+  const { startDesktopServer } = await import('../electron/server-entry.ts');
+  const distDir = path.resolve('dist');
+  const desktopHandle = await startDesktopServer(distDir, occupiedPort);
+  try {
+    assert.notEqual(desktopHandle.port, occupiedPort);
+    const ready = await waitForServerReady(desktopHandle.url, 3000, 50);
+    assert.equal(ready, true);
+    const htmlRes = await fetch(desktopHandle.url);
+    assert.equal(htmlRes.status, 200);
+    const htmlText = await htmlRes.text();
+    assert.match(htmlText, /Water Business Manager/i);
+  } finally {
+    await new Promise<void>((resolve) => desktopHandle.server.close(() => resolve()));
+    await new Promise<void>((resolve) => blocker.close(() => resolve()));
+  }
+
+  await assert.rejects(
+    () => waitForServerReady('http://127.0.0.1:1', 250, 50),
+    /Embedded server failed readiness check/,
+  );
+
+  // Legacy userData migration: copies non-destructively, never overwrites existing destination
+  const legacyDir = path.join(testDir, 'legacy-react-example');
+  const newUserDir = path.join(testDir, 'new-Water Business Manager');
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'wholesale-billing.db'), Buffer.from('legacy-sqlite-bytes'));
+  fs.writeFileSync(path.join(legacyDir, 'updater-config.json'), JSON.stringify({ channel: 'stable' }));
+
+  const firstMig = migrateLegacyUserData({ userDataDir: newUserDir, legacyUserDataDir: legacyDir });
+  assert.equal(firstMig.migrated, true);
+  assert.ok(fs.existsSync(path.join(newUserDir, 'wholesale-billing.db')));
+  assert.ok(fs.existsSync(path.join(legacyDir, 'wholesale-billing.db'))); // original preserved
+  assert.ok(firstMig.backupCopy && fs.existsSync(firstMig.backupCopy));
+
+  // Second run must NOT overwrite destination
+  fs.writeFileSync(path.join(newUserDir, 'wholesale-billing.db'), Buffer.from('existing-prod-bytes'));
+  const secondMig = migrateLegacyUserData({ userDataDir: newUserDir, legacyUserDataDir: legacyDir });
+  assert.equal(secondMig.migrated, false);
+  assert.equal(secondMig.reason, 'destination-exists');
+  assert.equal(
+    fs.readFileSync(path.join(newUserDir, 'wholesale-billing.db'), 'utf8'),
+    'existing-prod-bytes',
+  );
+  console.log('  [PASS] Startup readiness, port-occupied fallback & non-destructive userData migration verified');
+
   console.log('\nALL UPDATER, SECURITY & RECOVERY TESTS PASSED!');
 }
 

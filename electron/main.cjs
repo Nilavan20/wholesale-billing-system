@@ -4,27 +4,39 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { autoUpdater } = require('electron-updater');
 const { createUpdaterController } = require('./updater.cjs');
+const { migrateLegacyUserData, waitForServerReady } = require('./startup-helpers.cjs');
+
+// Ensure consistent userData directory (%APPDATA%\Water Business Manager) across all builds
+app.setName('Water Business Manager');
 
 let mainWindow = null;
 let serverHandle = null;
 let updaterController = null;
-
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
-}
+let isQuitting = false;
+let serverStarted = false;
 
 async function createAppWindow() {
+  if (serverStarted) {
+    return;
+  }
+  serverStarted = true;
+
   const rootDir = path.resolve(__dirname, '..');
   const distDir = path.join(rootDir, 'dist');
   const serverModulePath = path.join(rootDir, 'dist-server', 'server.mjs');
+
+  if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+    throw new Error(`Missing frontend build at ${distDir}. Run npm run build:desktop first.`);
+  }
+  if (!fs.existsSync(serverModulePath)) {
+    throw new Error(`Missing desktop server bundle at ${serverModulePath}. Run npm run build:desktop first.`);
+  }
+
+  if (app.isPackaged) {
+    const userDataDir = app.getPath('userData');
+    const legacyUserDataDir = path.join(app.getPath('appData'), 'react-example');
+    migrateLegacyUserData({ userDataDir, legacyUserDataDir });
+  }
 
   if (!process.env.DB_PATH) {
     process.env.DB_PATH = app.isPackaged
@@ -57,6 +69,11 @@ async function createAppWindow() {
 
   const { startDesktopServer } = await import(pathToFileURL(serverModulePath).href);
   serverHandle = await startDesktopServer(distDir, 3000);
+  await waitForServerReady(serverHandle.url, 10000);
+
+  if (isQuitting) {
+    return;
+  }
 
   mainWindow = new BrowserWindow({
     width: 1320,
@@ -74,8 +91,10 @@ async function createAppWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.maximize();
-    mainWindow.show();
+    if (!isQuitting && mainWindow) {
+      mainWindow.maximize();
+      mainWindow.show();
+    }
   });
 
   mainWindow.on('restore', () => {
@@ -107,20 +126,56 @@ async function createAppWindow() {
   await mainWindow.loadURL(serverHandle.url);
 }
 
-app.whenReady().then(async () => {
-  try {
-    updaterController = createUpdaterController({
-      app,
-      ipcMain,
-      autoUpdater,
-      getMainWindow: () => mainWindow,
-      beforeInstall: async ({ currentVersion, availableVersion }) => {
-        if (serverHandle && typeof serverHandle.createPreUpdateBackup === 'function') {
-          const backup = serverHandle.createPreUpdateBackup(currentVersion, availableVersion);
-          if (!backup.ok) {
-            return backup;
+const gotLock = app.requestSingleInstanceLock();
+
+if (!gotLock) {
+  isQuitting = true;
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+  });
+
+  app.whenReady().then(async () => {
+    if (isQuitting) return;
+    try {
+      updaterController = createUpdaterController({
+        app,
+        ipcMain,
+        autoUpdater,
+        getMainWindow: () => mainWindow,
+        beforeInstall: async ({ currentVersion, availableVersion }) => {
+          if (serverHandle && typeof serverHandle.createPreUpdateBackup === 'function') {
+            const backup = serverHandle.createPreUpdateBackup(currentVersion, availableVersion);
+            if (!backup.ok) {
+              return backup;
+            }
           }
-        }
+          if (serverHandle && serverHandle.server) {
+            await new Promise((resolve) => {
+              try {
+                serverHandle.server.close(() => resolve());
+              } catch {
+                resolve();
+              }
+            });
+          }
+          if (serverHandle && typeof serverHandle.closeDatabase === 'function') {
+            serverHandle.closeDatabase();
+          }
+          return { ok: true };
+        },
+      });
+      updaterController.registerIpc();
+      ipcMain.handle('updater:relaunch', async () => {
+        isQuitting = true;
         if (serverHandle && serverHandle.server) {
           await new Promise((resolve) => {
             try {
@@ -133,50 +188,43 @@ app.whenReady().then(async () => {
         if (serverHandle && typeof serverHandle.closeDatabase === 'function') {
           serverHandle.closeDatabase();
         }
-        return { ok: true };
-      },
-    });
-    updaterController.registerIpc();
-    ipcMain.handle('updater:relaunch', async () => {
-      if (serverHandle && serverHandle.server) {
-        await new Promise((resolve) => {
-          try {
-            serverHandle.server.close(() => resolve());
-          } catch {
-            resolve();
-          }
-        });
-      }
-      if (serverHandle && typeof serverHandle.closeDatabase === 'function') {
-        serverHandle.closeDatabase();
-      }
-      app.relaunch();
-      app.exit(0);
-    });
+        app.relaunch();
+        app.exit(0);
+      });
 
-    await createAppWindow();
-    updaterController.scheduleStartupCheck(4000);
-  } catch (err) {
-    dialog.showErrorBox(
-      'Water Business Manager - Startup Error',
-      err && err.message ? err.message : String(err),
-    );
-    app.quit();
-  }
-});
-
-app.on('window-all-closed', () => {
-  if (updaterController) {
-    updaterController.dispose();
-  }
-  if (serverHandle && serverHandle.server) {
-    try {
-      serverHandle.server.close();
-    } catch {
-      // ignore
+      await createAppWindow();
+      if (!isQuitting) {
+        updaterController.scheduleStartupCheck(4000);
+      }
+    } catch (err) {
+      if (!isQuitting) {
+        dialog.showErrorBox(
+          'Water Business Manager - Startup Error',
+          err && err.message ? err.message : String(err),
+        );
+      }
+      isQuitting = true;
+      app.quit();
     }
-  }
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
+  });
+
+  app.on('window-all-closed', () => {
+    isQuitting = true;
+    if (updaterController) {
+      updaterController.dispose();
+    }
+    if (serverHandle && serverHandle.server) {
+      try {
+        serverHandle.server.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (serverHandle && typeof serverHandle.closeDatabase === 'function') {
+      serverHandle.closeDatabase();
+    }
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}
