@@ -145,6 +145,7 @@ export interface StaffUser {
   is_active: boolean;
   is_locked: boolean;
   locked_until_ms?: number | null;
+  onboarding_completed?: boolean;
 }
 
 export interface ShopDetailsConfig {

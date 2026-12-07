@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { api, ApiError } from '../services/api';
+import { emitTrainingEvent } from '../lib/trainingEvents';
 import type { Customer, CreatedInvoice, IconName, Product, Role } from '../types';
 import { classifyProductRank } from '../data/sampleData';
 import { Icon } from '../components/Icon';
@@ -305,6 +306,21 @@ export function Sale({
   const cansAfterSale = cansAlreadyWithCustomer + filledCansGiven - numCansReturn;
 
   useEffect(() => {
+    if (step === 2 && customer.id) {
+      emitTrainingEvent('sale:customer-selected', { customerId: customer.id });
+    } else if (step === 3) {
+      emitTrainingEvent('sale:payment-step');
+    }
+  }, [step, customer.id]);
+
+  useEffect(() => {
+    const hasCartItem = Object.values(cart).some((q) => Number(q) > 0);
+    if (hasCartItem) {
+      emitTrainingEvent('sale:item-added');
+    }
+  }, [cart]);
+
+  useEffect(() => {
     setHeldTypes([]);
     setReturnCanType('');
     if (!customer.id) return;
@@ -429,6 +445,10 @@ export function Sale({
           );
 
       const invoice = toInvoice(res.receipt);
+      emitTrainingEvent('invoice:created', {
+        invoice_number: invoice.invoice_number,
+        total: invoice.total,
+      });
       speak('Invoice saved and stock updated', 'பில் சேமிக்கப்பட்டு சரக்கு புதுப்பிக்கப்பட்டது');
       showToast(
         lang === 'ta'
@@ -781,6 +801,7 @@ export function Sale({
               </button>
               <button
                 type="button"
+                data-tour="sale-walkin-btn"
                 className="btn-add-customer-quick"
                 style={{ background: '#0F172A', borderColor: '#0F172A', color: '#FFFFFF' }}
                 onClick={handleWalkInQuickStart}
@@ -1343,6 +1364,7 @@ export function Sale({
                   type="button"
                   className="next-step-btn"
                   disabled={!subtotal || hasMissingCartItems}
+                  data-tour="sale-proceed-pay-btn"
                   onClick={() => setStep(3)}
                 >
                   {t('next')} →
@@ -1355,7 +1377,7 @@ export function Sale({
 
       {/* STEP 3: Pay & Save */}
       {step === 3 && (
-        <section className="sale-step3-layout">
+        <section className="sale-step3-layout" data-tour="sale-step3-panel">
           <div className="workflow-card sale-step3-col inside-scroll" style={{ padding: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
               <span className="success-mark" style={{ width: 44, height: 44, margin: 0 }}>

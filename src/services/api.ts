@@ -88,6 +88,7 @@ async function request<T>(
 export interface AuthStatusResponse {
   initialized: boolean;
   trialMode: boolean;
+  tutorialActive?: boolean;
   shopNameEn: string;
   shopNameTa: string;
   staff: StaffUser[];
@@ -100,8 +101,10 @@ export interface AuthSessionResponse {
     name: string;
     name_ta?: string;
     role: Role;
+    onboarding_completed?: boolean;
   };
   trialMode?: boolean;
+  tutorialActive?: boolean;
 }
 
 export const api = {
@@ -181,6 +184,45 @@ export const api = {
 
   signOut(token: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/auth/logout', {
+      method: 'POST',
+      body: {},
+      token,
+    });
+  },
+
+  completeOnboarding(token: string): Promise<{ ok: boolean; onboarding_completed: boolean }> {
+    return request<{ ok: boolean; onboarding_completed: boolean }>('/auth/onboarding/complete', {
+      method: 'POST',
+      body: {},
+      token,
+    });
+  },
+
+  getTutorialStatus(token: string): Promise<{
+    active: boolean;
+    recordCount: number;
+    summary?: { products: number; batches: number; customers: number; invoices: number; payments: number };
+  }> {
+    return request<{
+      active: boolean;
+      recordCount: number;
+      summary?: { products: number; batches: number; customers: number; invoices: number; payments: number };
+    }>('/tutorial/status', {
+      method: 'GET',
+      token,
+    });
+  },
+
+  startTutorial(token: string): Promise<{ ok: boolean; active: boolean; seeded: boolean; recordCount: number }> {
+    return request<{ ok: boolean; active: boolean; seeded: boolean; recordCount: number }>('/tutorial/start', {
+      method: 'POST',
+      body: {},
+      token,
+    });
+  },
+
+  cleanupTutorial(token: string): Promise<{ ok: boolean; removedCount: number }> {
+    return request<{ ok: boolean; removedCount: number }>('/tutorial/cleanup', {
       method: 'POST',
       body: {},
       token,

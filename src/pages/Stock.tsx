@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { emitTrainingEvent } from '../lib/trainingEvents';
 import type { IconName, Product, Role, StarterBindingRecord } from '../types';
 import { resolveStarterSlots, STARTER_SLOTS } from '../shared/starterCatalog';
 import type { ProductVariant, StarterSlotDefinition, StarterSlotResolution } from '../shared/types';
@@ -358,6 +359,7 @@ export function Stock({
     setStatusMsg(null);
     try {
       await api.post('/stock/receive', payload, token);
+      emitTrainingEvent('stock:received', { qty: numQty, type_id: selectedProduct.type_id });
       speak('Stock added successfully', 'சரக்கு வெற்றிகரமாக சேர்க்கப்பட்டது');
       setStatusMsg({
         type: 'success',
@@ -608,9 +610,10 @@ export function Stock({
     .filter((p): p is Product => Boolean(p));
 
   return (
-    <div className="workflow-page stock-page">
+    <div className="workflow-page stock-page" data-tour="stock-products-section">
       <div
         className="page-title compact"
+        data-tour="stock-receive-panel"
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
       >
         <div>
@@ -1196,6 +1199,7 @@ export function Stock({
                 <div style={{ marginTop: 14 }}>
                   <button
                     type="button"
+                    data-tour="stock-add-product-btn"
                     className="btn-add-product-main"
                     onClick={() => {
                       setAddPreset(null);

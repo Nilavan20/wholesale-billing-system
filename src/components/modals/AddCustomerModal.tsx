@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
+import { emitTrainingEvent } from '../../lib/trainingEvents';
 import type { Customer, Role } from '../../types';
 import { Icon } from '../Icon';
 
@@ -26,9 +27,15 @@ export function AddCustomerModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const isManagerOrOwner = role === 'owner' || role === 'manager';
+
+  useEffect(() => {
+    if (isOpen) {
+      emitTrainingEvent('modal:add-customer:opened');
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +59,7 @@ export function AddCustomerModal({
         token,
       );
       speak('Customer added', 'வாடிக்கையாளர் சேர்க்கப்பட்டார்');
+      emitTrainingEvent('customer:created', { name: created.name, id: created.id });
       showToast(
         lang === 'ta' ? `${created.name} சேர்க்கப்பட்டார்.` : `Customer ${created.name} added.`,
         'success',
@@ -81,7 +89,7 @@ export function AddCustomerModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+        <form data-tour="add-customer-form" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12, marginTop: 12 }}>
           {error && (
             <div className="error-box" style={{ marginTop: 0 }}>
               <Icon name="warning" size={18} />

@@ -6,11 +6,18 @@ import { Icon } from '../components/Icon';
 import { Logo } from '../components/Logo';
 import { LanguageButton } from '../components/LanguageButton';
 
-const roleMeta: Record<Role, { labelEn: string; labelTa: string; badgeColor: string; icon: IconName }> = {
-  owner: { labelEn: 'Owner', labelTa: 'உரிமையாளர்', badgeColor: '#7C3AED', icon: 'crown' },
-  manager: { labelEn: 'Manager', labelTa: 'மேலாளர்', badgeColor: '#0284C7', icon: 'box' },
-  employee: { labelEn: 'Cashier / Staff', labelTa: 'பணியாளர்', badgeColor: '#D97706', icon: 'hand' },
+const roleMeta: Record<Role, { labelEn: string; labelTa: string; badgeBg: string; badgeText: string; icon: IconName }> = {
+  owner: { labelEn: 'Owner', labelTa: 'உரிமையாளர்', badgeBg: '#F3E8FF', badgeText: '#6D28D9', icon: 'crown' },
+  manager: { labelEn: 'Manager', labelTa: 'மேலாளர்', badgeBg: '#E0F2FE', badgeText: '#0369A1', icon: 'box' },
+  employee: { labelEn: 'Cashier / Staff', labelTa: 'பணியாளர்', badgeBg: '#FEF3C7', badgeText: '#B45309', icon: 'hand' },
 };
+
+function getInitials(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export function Login({
   onLogin,
@@ -21,6 +28,8 @@ export function Login({
     role: Role;
     name: string;
     trialMode?: boolean;
+    onboardingCompleted?: boolean;
+    tutorialActive?: boolean;
   }) => void;
 }) {
   const { t, lang, speak, voice, setVoice, showToast } = useApp();
@@ -34,14 +43,12 @@ export function Login({
   const [error, setError] = useState('');
   const pinInputRef = useRef<HTMLInputElement>(null);
 
-  const focusPinInput = () => {
-    requestAnimationFrame(() => {
-      pinInputRef.current?.focus();
-    });
-  };
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 860 : false,
+  );
 
-  // First-Run Owner Setup state
-  const [setupMode, setSetupMode] = useState<'trial' | 'custom'>('trial');
+  // First-Run Setup state
+  const [setupMode, setSetupMode] = useState<'custom' | 'trial'>('custom');
   const [ownerName, setOwnerName] = useState('');
   const [shopNameEn, setShopNameEn] = useState('');
   const [shopNameTa, setShopNameTa] = useState('');
@@ -51,37 +58,17 @@ export function Login({
   const [trialCreds, setTrialCreds] = useState<Array<{ name: string; role: Role; pin: string }> | null>(null);
   const [confirmResetTrial, setConfirmResetTrial] = useState(false);
 
-  // Keyboard navigation support: allows typing 0-9, Backspace, Escape, and Enter directly
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-      if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) {
-        return;
-      }
-      if (/^[0-9]$/.test(e.key)) {
-        setError('');
-        setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
-        focusPinInput();
-      } else if (e.key === 'Backspace') {
-        setError('');
-        setPin((prev) => prev.slice(0, -1));
-        focusPinInput();
-      } else if (e.key === 'Escape') {
-        setError('');
-        setPin('');
-        focusPinInput();
-      } else if (e.key === 'Enter') {
-        if (selectedStaff && pin.length >= 4 && !loading) {
-          submitPinLogin();
-        }
-      }
-    };
+  const focusPinInput = () => {
+    requestAnimationFrame(() => {
+      pinInputRef.current?.focus();
+    });
+  };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedStaff, pin, loading]);
+  useEffect(() => {
+    const onResize = () => setIsCompactViewport(window.innerWidth < 860);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const loadStatus = async () => {
     setLoadingStatus(true);
@@ -104,6 +91,8 @@ export function Login({
     loadStatus();
   }, []);
 
+  const activeStaffList = (status?.staff ?? []).filter((s) => s.is_active);
+
   const submitPinLogin = async (customPin?: string, customStaff?: StaffUser) => {
     const activeStaff = customStaff || selectedStaff;
     const activePin = customPin || pin;
@@ -119,43 +108,87 @@ export function Login({
         role: result.user.role,
         name: result.user.name,
         trialMode: result.trialMode ?? status?.trialMode,
+        onboardingCompleted: result.user.onboarding_completed,
+        tutorialActive: result.tutorialActive ?? status?.tutorialActive,
       });
-    } catch (e) {
+    } catch (err) {
       setPin('');
       focusPinInput();
-      if (e instanceof ApiError && (e.status === 423 || e.code === 'account_locked')) {
+      if (err instanceof ApiError && err.status === 423) {
         setError(
           lang === 'ta'
-            ? 'கணக்கு தற்காலிகமாக பூட்டப்பட்டுள்ளது. 5 நிமிடங்கள் கழித்து முயற்சிக்கவும்.'
-            : 'Account temporarily locked. Please try again in 5 minutes.',
+            ? 'அதிக தவறான முயற்சிகள். கணக்கு தற்காலிகமாக பூட்டப்பட்டுள்ளது.'
+            : 'Too many failed attempts. Account temporarily locked.',
         );
         loadStatus();
       } else {
         setError(
-          lang === 'ta'
-            ? 'தவறான PIN எண். மீண்டும் முயற்சிக்கவும்.'
-            : 'Incorrect PIN. Please try again.',
+          err instanceof Error
+            ? err.message
+            : lang === 'ta'
+              ? 'தவறான PIN எண்'
+              : 'Incorrect PIN. Please try again.',
         );
       }
-      speak('Sign in failed', 'உள்நுழைய முடியவில்லை');
     } finally {
       setLoading(false);
     }
   };
 
+  // Global keyboard shortcuts when signed out on standard login
+  useEffect(() => {
+    if (!status?.initialized) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return;
+      if (/^[0-9]$/.test(e.key)) {
+        setError('');
+        setPin((prev) => (prev.length < 8 ? prev + e.key : prev));
+        focusPinInput();
+      } else if (e.key === 'Backspace') {
+        setError('');
+        setPin((prev) => prev.slice(0, -1));
+        focusPinInput();
+      } else if (e.key === 'Escape') {
+        setError('');
+        setPin('');
+        focusPinInput();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (activeStaffList.length > 1) {
+          e.preventDefault();
+          const idx = activeStaffList.findIndex((s) => s.id === selectedStaff?.id);
+          const nextIdx =
+            e.key === 'ArrowDown'
+              ? (idx + 1) % activeStaffList.length
+              : (idx - 1 + activeStaffList.length) % activeStaffList.length;
+          setSelectedStaff(activeStaffList[nextIdx]);
+          setPin('');
+          setError('');
+          focusPinInput();
+        }
+      } else if (e.key === 'Enter') {
+        if (selectedStaff && pin.length >= 4 && !loading) {
+          submitPinLogin();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [status?.initialized, selectedStaff, pin, loading, activeStaffList]);
+
   const handleBootstrapTrial = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.bootstrapTrial();
-      setTrialCreds(res.staff);
+      const seeded = await api.bootstrapTrial();
+      setTrialCreds(seeded.staff);
       showToast(
-        lang === 'ta' ? 'மாதிரி தரவு வெற்றிகரமாக ஏற்றப்பட்டது.' : 'Demo shop loaded successfully.',
+        lang === 'ta' ? 'மாதிரி கடை தயாரானது!' : 'Demo shop initialized. Select an account to sign in.',
         'success',
       );
       await loadStatus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to initialize sample data');
+      setError(err instanceof Error ? err.message : 'Failed to initialize demo shop');
     } finally {
       setLoading(false);
     }
@@ -164,15 +197,27 @@ export function Login({
   const handleBootstrapOwner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ownerName.trim() || !shopNameEn.trim()) {
-      setError(lang === 'ta' ? 'உரிமையாளர் மற்றும் கடை பெயர் தேவை' : 'Owner name and shop name are required');
+      setError(
+        lang === 'ta'
+          ? 'உரிமையாளர் பெயர் மற்றும் கடை பெயர் தேவை'
+          : 'Owner name and business name are required.',
+      );
       return;
     }
     if (!/^\d{4,8}$/.test(setupPin)) {
-      setError(lang === 'ta' ? 'PIN 4 முதல் 8 இலக்க எண்களாக இருக்க வேண்டும்' : 'PIN must be 4 to 8 digits');
+      setError(
+        lang === 'ta'
+          ? 'PIN 4 முதல் 8 இலக்க எண்களாக இருக்க வேண்டும்'
+          : 'Owner PIN must be 4 to 8 numeric digits.',
+      );
       return;
     }
     if (setupPin !== setupPinConfirm) {
-      setError(lang === 'ta' ? 'PIN இரண்டும் பொருந்தவில்லை' : 'PIN confirmation does not match');
+      setError(
+        lang === 'ta'
+          ? 'PIN இரண்டும் பொருந்தவில்லை'
+          : 'PIN confirmation does not match.',
+      );
       return;
     }
 
@@ -186,13 +231,18 @@ export function Login({
         phone: phone.trim(),
         pin: setupPin,
       });
-      showToast(lang === 'ta' ? 'கடை அமைக்கப்பட்டது!' : 'Shop initialized successfully.', 'success');
+      showToast(
+        lang === 'ta' ? 'கடை வெற்றிகரமாக அமைக்கப்பட்டது!' : 'Business account created successfully.',
+        'success',
+      );
       onLogin({
         token: result.access_token,
         id: result.user.id,
         role: result.user.role,
         name: result.user.name,
         trialMode: false,
+        onboardingCompleted: result.user.onboarding_completed ?? false,
+        tutorialActive: false,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Setup failed');
@@ -201,73 +251,86 @@ export function Login({
     }
   };
 
-  const activeStaffList = (status?.staff ?? []).filter((s) => s.is_active);
   const shopDisplayName =
     lang === 'ta'
       ? status?.shopNameTa || status?.shopNameEn || undefined
       : status?.shopNameEn || undefined;
 
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '10px 12px',
+    borderRadius: 10,
+    border: '1px solid #CBD5E1',
+    fontSize: 14,
+    color: '#0F172A',
+    background: '#FFFFFF',
+    outline: 'none',
+    boxSizing: 'border-box',
+  };
+
   return (
     <div
       style={{
-        height: '100vh',
-        overflowY: 'auto',
-        backgroundColor: '#F8FAFC',
-        backgroundImage: 'radial-gradient(#E2E8F0 1px, transparent 1px)',
-        backgroundSize: '24px 24px',
+        minHeight: '100vh',
+        backgroundColor: '#F1F5F9',
         display: 'flex',
         flexDirection: 'column',
-        fontFamily: '"Nunito Variable", "Noto Sans Tamil Variable", "Noto Sans Tamil", -apple-system, BlinkMacSystemFont, sans-serif',
+        fontFamily:
+          '"Nunito Variable", "Noto Sans Tamil Variable", "Noto Sans Tamil", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
-      {/* Top Navigation Bar */}
+      {/* Top Utility Bar */}
       <header
         style={{
-          height: 64,
-          padding: '0 32px',
+          height: 56,
+          padding: '0 24px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          background: 'rgba(255, 255, 255, 0.9)',
-          backdropFilter: 'blur(8px)',
+          background: '#FFFFFF',
           borderBottom: '1px solid #E2E8F0',
+          flexShrink: 0,
         }}
       >
-        <Logo shopName={shopDisplayName} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Logo compact shopName={shopDisplayName} />
+          <span style={{ fontWeight: 800, fontSize: 15, color: '#0F172A' }}>
+            {shopDisplayName || 'Water Business Manager'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <LanguageButton />
           <button
             type="button"
-            className={`utility-btn ${voice ? 'active' : ''}`}
             onClick={() => setVoice(!voice)}
             style={{
-              padding: '6px 14px',
+              padding: '6px 12px',
               borderRadius: 8,
               border: '1px solid #CBD5E1',
               background: voice ? '#F0F9FF' : '#FFFFFF',
               color: voice ? '#0284C7' : '#475569',
               fontWeight: 700,
-              fontSize: 13,
+              fontSize: 12,
               display: 'flex',
               alignItems: 'center',
               gap: 6,
               cursor: 'pointer',
             }}
           >
-            <Icon name="speaker" size={16} />
+            <Icon name="speaker" size={15} />
             <span>{voice ? t('on') : t('off')}</span>
           </button>
         </div>
       </header>
 
-      {/* Main Login Area */}
+      {/* Main Split-Pane Workspace */}
       <main
         style={{
           flex: 1,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '24px 16px',
+          padding: isCompactViewport ? '16px 12px' : '24px 24px',
         }}
       >
         {loadingStatus ? (
@@ -275,718 +338,777 @@ export function Login({
             style={{
               background: '#FFFFFF',
               border: '1px solid #E2E8F0',
-              borderRadius: 20,
-              padding: 48,
+              borderRadius: 18,
+              padding: '36px 48px',
               textAlign: 'center',
-              boxShadow: '0 10px 25px rgba(0, 0, 0, 0.04)',
+              boxShadow: '0 12px 30px rgba(15, 23, 42, 0.06)',
             }}
           >
-            <div style={{ fontSize: 24, marginBottom: 8 }}>💧</div>
-            <p style={{ color: '#64748B', fontWeight: 700 }}>
-              {lang === 'ta' ? 'கடை சர்வர் இணைக்கப்படுகிறது...' : 'Connecting to shop database...'}
+            <div style={{ color: '#0284C7', marginBottom: 10, display: 'flex', justifyContent: 'center' }}>
+              <Icon name="bottle" size={30} />
+            </div>
+            <p style={{ color: '#475569', fontWeight: 700, margin: 0, fontSize: 14 }}>
+              {lang === 'ta' ? 'கடை தரவுத்தளத்துடன் இணைகிறது...' : 'Connecting to local shop database...'}
             </p>
           </div>
-        ) : !status?.initialized ? (
-          /* ================= FIRST-RUN SETUP ================= */
+        ) : (
           <div
             style={{
               width: '100%',
-              maxWidth: 520,
+              maxWidth: !status?.initialized ? 520 : isCompactViewport ? 460 : 780,
               background: '#FFFFFF',
-              borderRadius: 24,
+              borderRadius: 20,
               border: '1px solid #E2E8F0',
-              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.06)',
-              padding: '36px 32px',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.08)',
+              overflow: 'hidden',
             }}
           >
-            <div style={{ textAlign: 'center', marginBottom: 24 }}>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: 52,
-                  height: 52,
-                  borderRadius: 16,
-                  background: '#EFF6FF',
-                  color: '#0284C7',
-                  marginBottom: 12,
-                }}
-              >
-                <Icon name="bottle" size={28} />
-              </span>
-              <h1 style={{ fontSize: 24, fontWeight: 800, color: '#0F172A', margin: '0 0 6px' }}>
-                {lang === 'ta' ? 'வணக்கம்! கடையைத் தொடங்குங்கள்' : 'Welcome! Set Up Your Shop'}
-              </h1>
-              <p style={{ color: '#64748B', fontSize: 14, margin: 0 }}>
-                {lang === 'ta'
-                  ? 'மாதிரி தகவல்களுடன் தொடங்கலாம் அல்லது உங்கள் சொந்த கடையை அமைக்கலாம்.'
-                  : 'Start with ready-made demo products or configure your own shop.'}
-              </p>
-            </div>
-
-            {/* Mode Switcher */}
-            <div
+            {/* AUTHENTICATION / FIRST-RUN SETUP PANEL */}
+            <section
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-                background: '#F1F5F9',
-                borderRadius: 12,
-                padding: 4,
-                marginBottom: 24,
-                gap: 4,
+                padding: isCompactViewport ? '20px 18px' : !status?.initialized ? '30px 32px' : '26px 28px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
               }}
             >
-              <button
-                type="button"
-                onClick={() => setSetupMode('trial')}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: setupMode === 'trial' ? '#FFFFFF' : 'transparent',
-                  color: setupMode === 'trial' ? '#0284C7' : '#64748B',
-                  fontWeight: 800,
-                  fontSize: 13,
-                  boxShadow: setupMode === 'trial' ? '0 2px 4px rgba(0,0,0,0.06)' : 'none',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                ⚡ {lang === 'ta' ? 'மாதிரி கடை (Demo)' : 'Quick Demo Setup'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSetupMode('custom')}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  border: 'none',
-                  background: setupMode === 'custom' ? '#FFFFFF' : 'transparent',
-                  color: setupMode === 'custom' ? '#0284C7' : '#64748B',
-                  fontWeight: 800,
-                  fontSize: 13,
-                  boxShadow: setupMode === 'custom' ? '0 2px 4px rgba(0,0,0,0.06)' : 'none',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                ⚙️ {lang === 'ta' ? 'தனிப்பயன் அமைப்பு' : 'Custom Shop'}
-              </button>
-            </div>
-
-            {setupMode === 'trial' ? (
-              <div style={{ textAlign: 'center' }}>
-                <div
-                  style={{
-                    background: '#F0FDF4',
-                    border: '1px solid #BBF7D0',
-                    borderRadius: 14,
-                    padding: '18px 20px',
-                    textAlign: 'left',
-                    marginBottom: 24,
-                  }}
-                >
-                  <b style={{ color: '#166534', fontSize: 14, display: 'block', marginBottom: 4 }}>
-                    ✅ {lang === 'ta' ? 'உடனடி மாதிரி தரவு அடங்கும்:' : 'Includes Pre-Configured:'}
-                  </b>
-                  <ul style={{ margin: '6px 0 0 18px', padding: 0, color: '#15803D', fontSize: 13, lineHeight: 1.6 }}>
-                    <li>{lang === 'ta' ? '500ml, 1L, 1.5L, 5L & 19L கேன் பொருட்கள்' : '500ml, 1L, 1.5L, 5L & 19L Bottled Water'}</li>
-                    <li>{lang === 'ta' ? 'மாதிரி வாடிக்கையாளர்கள் மற்றும் இருப்பு நிலவரங்கள்' : 'Sample wholesale customer accounts & stock'}</li>
-                    <li>{lang === 'ta' ? '3 பணியாளர் கணக்குகள் (உரிமையாளர், மேலாளர், பணியாளர்)' : '3 Staff Roles (Owner, Manager, Cashier)'}</li>
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={handleBootstrapTrial}
-                  style={{
-                    width: '100%',
-                    padding: '14px 20px',
-                    background: 'linear-gradient(135deg, #0284C7, #0369A1)',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: 14,
-                    fontSize: 15,
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.3)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <Icon name="check" size={20} />
-                  <span>{loading ? 'Initializing...' : lang === 'ta' ? 'மாதிரி கடையை ஏற்று' : 'Launch Demo Shop & Continue'}</span>
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleBootstrapOwner} style={{ display: 'grid', gap: 14 }}>
-                <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 700, color: '#334155' }}>
-                  <span>{lang === 'ta' ? 'உரிமையாளர் பெயர் *' : 'Owner Name *'}</span>
-                  <input
-                    value={ownerName}
-                    onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder={lang === 'ta' ? 'எ.கா. சுரேஷ் நாதன்' : 'e.g. Suresh Nathan'}
-                    style={{
-                      padding: '11px 14px',
-                      borderRadius: 10,
-                      border: '1px solid #CBD5E1',
-                      fontSize: 14,
-                      outline: 'none',
-                    }}
-                  />
-                </label>
-
-                <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 700, color: '#334155' }}>
-                  <span>{lang === 'ta' ? 'கடை பெயர் (English) *' : 'Shop Name (English) *'}</span>
-                  <input
-                    value={shopNameEn}
-                    onChange={(e) => setShopNameEn(e.target.value)}
-                    placeholder={lang === 'ta' ? 'எ.கா. Pure Life Water Wholesale' : 'e.g. Pure Life Water Wholesale'}
-                    style={{
-                      padding: '11px 14px',
-                      borderRadius: 10,
-                      border: '1px solid #CBD5E1',
-                      fontSize: 14,
-                      outline: 'none',
-                    }}
-                  />
-                </label>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 700, color: '#334155' }}>
-                    <span>{lang === 'ta' ? 'PIN (4-8 எண்கள்) *' : 'Owner PIN *'}</span>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      value={setupPin}
-                      onChange={(e) => setSetupPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                      placeholder="4 to 8 digits"
+              {!status?.initialized ? (
+                /* ================= FIRST-RUN OWNER SETUP ================= */
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                    <span
                       style={{
-                        padding: '11px 14px',
-                        borderRadius: 10,
-                        border: '1px solid #CBD5E1',
-                        fontSize: 14,
-                        outline: 'none',
+                        fontSize: 11,
+                        fontWeight: 800,
+                        color: '#0369A1',
+                        background: '#E0F2FE',
+                        padding: '4px 10px',
+                        borderRadius: 999,
                       }}
-                    />
-                  </label>
-                  <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 700, color: '#334155' }}>
-                    <span>{lang === 'ta' ? 'PIN உறுதி *' : 'Confirm PIN *'}</span>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      value={setupPinConfirm}
-                      onChange={(e) => setSetupPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                      placeholder={lang === 'ta' ? 'PIN மீண்டும் உள்ளிடுக' : 'Repeat PIN'}
-                      style={{
-                        padding: '11px 14px',
-                        borderRadius: 10,
-                        border: '1px solid #CBD5E1',
-                        fontSize: 14,
-                        outline: 'none',
-                      }}
-                    />
-                  </label>
-                </div>
+                    >
+                      {lang === 'ta' ? 'படி 1 / 2 · கடை அமைப்பு' : 'STEP 1 OF 2 · BUSINESS SETUP'}
+                    </span>
+                  </div>
 
-                {error && (
+                  <h1 style={{ fontSize: 22, fontWeight: 800, color: '#0F172A', margin: '0 0 4px' }}>
+                    {lang === 'ta' ? 'வணக்கம்! கடையைத் தொடங்குங்கள்' : 'Welcome! Set Up Your Shop'}
+                  </h1>
+                  <p style={{ color: '#64748B', fontSize: 13, margin: '0 0 18px', lineHeight: 1.45 }}>
+                    {lang === 'ta'
+                      ? 'உங்கள் உரிமையாளர் கணக்கை உருவாக்கவும் அல்லது மாதிரி கடையுடன் சோதிக்கவும்.'
+                      : 'Create your Owner account and business profile so receipts, stock, and staff permissions are ready.'}
+                  </p>
+
+                  {/* Mode Switcher */}
                   <div
                     style={{
-                      padding: '10px 14px',
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+                      background: '#F1F5F9',
                       borderRadius: 10,
-                      background: '#FEF2F2',
-                      border: '1px solid #FECACA',
-                      color: '#DC2626',
-                      fontSize: 13,
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
+                      padding: 4,
+                      marginBottom: 18,
+                      gap: 4,
                     }}
                   >
-                    <Icon name="warning" size={16} />
-                    <span>{error}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSetupMode('custom');
+                        setError('');
+                      }}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: setupMode === 'custom' ? '#FFFFFF' : 'transparent',
+                        color: setupMode === 'custom' ? '#0284C7' : '#64748B',
+                        fontWeight: 800,
+                        fontSize: 13,
+                        boxShadow: setupMode === 'custom' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Icon name="store" size={15} />
+                      <span>{lang === 'ta' ? 'தனிப்பயன் கடை' : 'Custom Shop'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSetupMode('trial');
+                        setError('');
+                      }}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: setupMode === 'trial' ? '#FFFFFF' : 'transparent',
+                        color: setupMode === 'trial' ? '#0284C7' : '#64748B',
+                        fontWeight: 800,
+                        fontSize: 13,
+                        boxShadow: setupMode === 'trial' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Icon name="box" size={15} />
+                      <span>{lang === 'ta' ? 'மாதிரி கடை (Demo)' : 'Quick Demo Setup'}</span>
+                    </button>
                   </div>
-                )}
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  style={{
-                    marginTop: 8,
-                    padding: '13px 20px',
-                    background: '#0284C7',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: 12,
-                    fontSize: 15,
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {loading ? 'Creating...' : lang === 'ta' ? 'கடையைத் தொடங்கு' : 'Create Owner & Start'}
-                </button>
-              </form>
-            )}
-          </div>
-        ) : (
-          /* ================= STANDARD CLEAN LOGIN ================= */
-          <div
-            style={{
-              width: '100%',
-              maxWidth: 440,
-              background: '#FFFFFF',
-              borderRadius: 24,
-              border: '1px solid #E2E8F0',
-              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.07)',
-              padding: '36px 32px',
-            }}
-          >
-            {/* Title */}
-            <div style={{ textAlign: 'center', marginBottom: 24 }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: 52,
-                  height: 52,
-                  borderRadius: 16,
-                  background: '#F0F9FF',
-                  color: '#0284C7',
-                  marginBottom: 12,
-                }}
-              >
-                <Icon name="bottle" size={26} />
-              </div>
-              <h1 style={{ fontSize: 22, fontWeight: 800, color: '#0F172A', margin: '0 0 4px' }}>
-                {lang === 'ta' ? 'உள்நுழைவு' : 'Sign in to Shop'}
-              </h1>
-              <p style={{ color: '#64748B', fontSize: 13, margin: 0 }}>
-                {lang === 'ta' ? 'உங்கள் கணக்கைத் தேர்ந்தெடுத்து PIN உள்ளிடவும்' : 'Select your staff account & enter PIN'}
-              </p>
-            </div>
-
-            {/* Staff Selector Pills */}
-            <div style={{ display: 'grid', gap: 8, marginBottom: 20 }}>
-              {activeStaffList.map((staff) => {
-                const isSelected = selectedStaff?.id === staff.id;
-                const meta = roleMeta[staff.role] || roleMeta.employee;
-                return (
-                  <button
-                    key={staff.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStaff(staff);
-                      setPin('');
-                      setError('');
-                      speak(staff.name, staff.name_ta || staff.name);
-                      focusPinInput();
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px 16px',
-                      borderRadius: 14,
-                      border: isSelected ? '2px solid #0284C7' : '1px solid #E2E8F0',
-                      background: isSelected ? '#F0F9FF' : '#FFFFFF',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <span
+                  {setupMode === 'trial' ? (
+                    <div style={{ display: 'grid', gap: 16 }}>
+                      <div
                         style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 10,
-                          background: isSelected ? '#0284C7' : '#F1F5F9',
-                          color: isSelected ? '#FFFFFF' : '#64748B',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                          background: '#F0FDF4',
+                          border: '1px solid #BBF7D0',
+                          borderRadius: 12,
+                          padding: '14px 16px',
+                          fontSize: 13,
+                          color: '#166534',
                         }}
                       >
-                        <Icon name={meta.icon} size={18} />
-                      </span>
-                      <div>
-                        <div style={{ fontWeight: 800, fontSize: 14, color: isSelected ? '#0284C7' : '#0F172A' }}>
-                          {lang === 'ta' && staff.name_ta ? staff.name_ta : staff.name}
+                        <div style={{ fontWeight: 800, marginBottom: 6 }}>
+                          {lang === 'ta' ? 'உடனடி மாதிரி தரவு அடங்கும்:' : 'Includes pre-configured sample data:'}
                         </div>
-                        <div style={{ fontSize: 12, fontWeight: 600, color: '#64748B' }}>
-                          {lang === 'ta' ? meta.labelTa : meta.labelEn}
-                        </div>
+                        <ul style={{ margin: '0 0 0 18px', padding: 0, lineHeight: 1.6, color: '#15803D' }}>
+                          <li>{lang === 'ta' ? '500ml, 1L, 1.5L, 5L & 19L குடிநீர் பொருட்கள்' : '500ml, 1L, 1.5L, 5L & 19L bottled water products'}</li>
+                          <li>{lang === 'ta' ? 'மாதிரி வாடிக்கையாளர்கள் மற்றும் சரக்கு' : 'Sample wholesale customers & opening stock'}</li>
+                          <li>{lang === 'ta' ? '3 பணியாளர் கணக்குகள் (உரிமையாளர், மேலாளர், பணியாளர்)' : '3 staff accounts (Owner, Manager, Cashier)'}</li>
+                        </ul>
                       </div>
-                    </div>
-                    {isSelected && (
-                      <span style={{ color: '#0284C7' }}>
-                        <Icon name="check" size={18} />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* PIN Display Input */}
-            <div style={{ marginBottom: 16 }}>
-              <div
-                onClick={() => pinInputRef.current?.focus()}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  background: pinFocused ? '#FFFFFF' : '#F8FAFC',
-                  border: error
-                    ? '1.5px solid #DC2626'
-                    : pinFocused
-                    ? '1.5px solid #0284C7'
-                    : '1.5px solid #CBD5E1',
-                  boxShadow: error
-                    ? '0 0 0 3px rgba(220, 38, 38, 0.1)'
-                    : pinFocused
-                    ? '0 0 0 3px rgba(2, 132, 199, 0.12)'
-                    : 'none',
-                  borderRadius: 14,
-                  padding: '10px 14px',
-                  cursor: 'text',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <input
-                  ref={pinInputRef}
-                  autoFocus
-                  type={showPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  value={pin}
-                  onFocus={() => setPinFocused(true)}
-                  onBlur={() => setPinFocused(false)}
-                  onChange={(e) => {
-                    if (error) setError('');
-                    setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && selectedStaff && pin.length >= 4 && !loading) {
-                      e.preventDefault();
-                      submitPinLogin();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setPin('');
-                      setError('');
-                    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && activeStaffList.length > 1) {
-                      e.preventDefault();
-                      const idx = activeStaffList.findIndex((s) => s.id === selectedStaff?.id);
-                      const nextIdx =
-                        e.key === 'ArrowDown'
-                          ? (idx + 1) % activeStaffList.length
-                          : (idx - 1 + activeStaffList.length) % activeStaffList.length;
-                      setSelectedStaff(activeStaffList[nextIdx]);
-                      setPin('');
-                      setError('');
-                    }
-                  }}
-                  placeholder={lang === 'ta' ? 'PIN எண் உள்ளிடுக' : 'Enter PIN (4-8 digits)'}
-                  style={{
-                    flex: 1,
-                    border: 'none',
-                    background: 'transparent',
-                    fontSize: 18,
-                    fontWeight: 700,
-                    letterSpacing: showPin ? '2px' : '6px',
-                    color: '#0F172A',
-                    outline: 'none',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowPin(!showPin);
-                    focusPinInput();
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#64748B',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    padding: '4px 8px',
-                  }}
-                >
-                  {showPin ? (lang === 'ta' ? 'மறை' : 'Hide') : (lang === 'ta' ? 'காட்டு' : 'Show')}
-                </button>
-              </div>
-            </div>
-
-            {/* Error Message */}
-            {error && (
-              <div
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  background: '#FEF2F2',
-                  border: '1px solid #FECACA',
-                  color: '#DC2626',
-                  fontSize: 13,
-                  fontWeight: 700,
-                  marginBottom: 16,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <Icon name="warning" size={16} />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {/* Compact Keypad */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                gap: 8,
-                marginBottom: 20,
-              }}
-            >
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => {
-                    if (error) setError('');
-                    if (pin.length < 8) setPin(pin + String(n));
-                    focusPinInput();
-                  }}
-                  style={{
-                    padding: '12px 0',
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: 10,
-                    fontSize: 18,
-                    fontWeight: 700,
-                    color: '#0F172A',
-                    cursor: 'pointer',
-                    transition: 'all 0.1s ease',
-                  }}
-                  onMouseDown={(e) => (e.currentTarget.style.background = '#E2E8F0')}
-                  onMouseUp={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                >
-                  {n}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setError('');
-                  setPin('');
-                  focusPinInput();
-                }}
-                style={{
-                  padding: '12px 0',
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 10,
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: '#64748B',
-                  cursor: 'pointer',
-                }}
-              >
-                {t('clear')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (error) setError('');
-                  if (pin.length < 8) setPin(pin + '0');
-                  focusPinInput();
-                }}
-                style={{
-                  padding: '12px 0',
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 10,
-                  fontSize: 18,
-                  fontWeight: 700,
-                  color: '#0F172A',
-                  cursor: 'pointer',
-                }}
-              >
-                0
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (error) setError('');
-                  setPin((prev) => prev.slice(0, -1));
-                  focusPinInput();
-                }}
-                style={{
-                  padding: '12px 0',
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 10,
-                  fontSize: 16,
-                  fontWeight: 700,
-                  color: '#64748B',
-                  cursor: 'pointer',
-                }}
-              >
-                ⌫
-              </button>
-            </div>
-
-            {/* Sign In Action Button */}
-            <button
-              type="button"
-              disabled={!selectedStaff || pin.length < 4 || loading}
-              onClick={() => submitPinLogin()}
-              style={{
-                width: '100%',
-                padding: '14px 20px',
-                background: !selectedStaff || pin.length < 4 || loading ? '#CBD5E1' : '#0284C7',
-                color: '#FFFFFF',
-                border: 'none',
-                borderRadius: 14,
-                fontSize: 16,
-                fontWeight: 800,
-                cursor: !selectedStaff || pin.length < 4 || loading ? 'not-allowed' : 'pointer',
-                boxShadow: !selectedStaff || pin.length < 4 || loading ? 'none' : '0 4px 14px rgba(2, 132, 199, 0.35)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                transition: 'all 0.15s ease',
-              }}
-            >
-              <Icon name="check" size={20} />
-              <span>{loading ? (lang === 'ta' ? 'உள்நுழைகிறது...' : 'Signing in...') : t('signIn')}</span>
-            </button>
-
-            {status?.trialMode && (
-              <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px dashed #CBD5E1' }}>
-                {!confirmResetTrial ? (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => setConfirmResetTrial(true)}
-                    style={{
-                      width: '100%',
-                      padding: '10px 14px',
-                      background: '#FFFBEB',
-                      color: '#B45309',
-                      border: '1px solid #FDE68A',
-                      borderRadius: 12,
-                      fontSize: 13,
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {lang === 'ta'
-                      ? 'டெமோவை நீக்கி உண்மையான கடையை உருவாக்கு'
-                      : 'Exit Demo & Create Your Own Shop'}
-                  </button>
-                ) : (
-                  <div
-                    style={{
-                      padding: 12,
-                      borderRadius: 12,
-                      background: '#FEF2F2',
-                      border: '1px solid #FECACA',
-                      display: 'grid',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ fontSize: 12, fontWeight: 700, color: '#991B1B', lineHeight: 1.4 }}>
-                      {lang === 'ta'
-                        ? 'அனைத்து டெமோ தரவும் அழிக்கப்பட்டு புதிய கடை அமைப்பு திரை திறக்கப்படும். தொடரவா?'
-                        : 'This will clear all demo data and open the setup screen to create your real shop.'}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         type="button"
                         disabled={loading}
-                        onClick={async () => {
-                          setLoading(true);
-                          setError('');
-                          try {
-                            await api.resetTrial();
-                            setConfirmResetTrial(false);
-                            setPin('');
-                            setTrialCreds(null);
-                            setSetupMode('custom');
-                            await loadStatus();
-                          } catch (err) {
-                            setError(err instanceof Error ? err.message : 'Failed to reset demo shop');
-                          } finally {
-                            setLoading(false);
-                          }
-                        }}
+                        onClick={handleBootstrapTrial}
                         style={{
-                          flex: 1,
-                          padding: '9px 12px',
-                          background: '#DC2626',
+                          width: '100%',
+                          padding: '12px 18px',
+                          background: '#0284C7',
                           color: '#FFFFFF',
                           border: 'none',
-                          borderRadius: 8,
-                          fontSize: 12,
+                          borderRadius: 12,
+                          fontSize: 14,
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Icon name="check" size={18} />
+                        <span>
+                          {loading
+                            ? lang === 'ta'
+                              ? 'தயாராகிறது...'
+                              : 'Initializing...'
+                            : lang === 'ta'
+                              ? 'மாதிரி கடையை ஏற்று'
+                              : 'Launch Demo Shop & Continue'}
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleBootstrapOwner} style={{ display: 'grid', gap: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
+                        <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span>{lang === 'ta' ? 'உரிமையாளர் பெயர் *' : 'Owner Name *'}</span>
+                          <input
+                            value={ownerName}
+                            onChange={(e) => setOwnerName(e.target.value)}
+                            placeholder={lang === 'ta' ? 'எ.கா. சுரேஷ்' : 'e.g. Suresh Nathan'}
+                            style={inputStyle}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span>{lang === 'ta' ? 'கடை பெயர் *' : 'Business / Shop Name *'}</span>
+                          <input
+                            value={shopNameEn}
+                            onChange={(e) => setShopNameEn(e.target.value)}
+                            placeholder={lang === 'ta' ? 'எ.கா. Pure Water' : 'e.g. Pure Life Water'}
+                            style={inputStyle}
+                          />
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
+                        <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span>{lang === 'ta' ? 'தமிழ் கடை பெயர் (விருப்பம்)' : 'Shop Name (Tamil, optional)'}</span>
+                          <input
+                            value={shopNameTa}
+                            onChange={(e) => setShopNameTa(e.target.value)}
+                            placeholder={lang === 'ta' ? 'பில்லில் அச்சிட' : 'Printed on Tamil bills'}
+                            style={inputStyle}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span>{lang === 'ta' ? 'தொலைபேசி (விருப்பம்)' : 'Phone (optional)'}</span>
+                          <input
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="077 123 4567"
+                            style={inputStyle}
+                          />
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
+                        <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span>{lang === 'ta' ? 'உரிமையாளர் PIN (4-8 எண்கள்) *' : 'Owner PIN (4–8 digits) *'}</span>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            value={setupPin}
+                            onChange={(e) => setSetupPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                            placeholder="4 to 8 digits"
+                            style={inputStyle}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: '#334155' }}>
+                          <span>{lang === 'ta' ? 'PIN உறுதி *' : 'Confirm PIN *'}</span>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            value={setupPinConfirm}
+                            onChange={(e) => setSetupPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                            placeholder={lang === 'ta' ? 'PIN மீண்டும் உள்ளிடுக' : 'Repeat PIN'}
+                            style={inputStyle}
+                          />
+                        </label>
+                      </div>
+
+                      {error && (
+                        <div
+                          style={{
+                            padding: '9px 12px',
+                            borderRadius: 10,
+                            background: '#FEF2F2',
+                            border: '1px solid #FECACA',
+                            color: '#DC2626',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <Icon name="warning" size={15} />
+                          <span>{error}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        style={{
+                          marginTop: 4,
+                          padding: '12px 18px',
+                          background: '#0284C7',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          borderRadius: 12,
+                          fontSize: 14,
                           fontWeight: 800,
                           cursor: 'pointer',
                         }}
                       >
-                        {lang === 'ta' ? 'ஆம், புதிய கடை அமை' : 'Yes, Reset & Create Shop'}
+                        {loading
+                          ? lang === 'ta'
+                            ? 'உருவாக்குகிறது...'
+                            : 'Creating account...'
+                          : lang === 'ta'
+                            ? 'உரிமையாளர் கணக்கை உருவாக்கு'
+                            : 'Create Owner Account & Continue'}
                       </button>
+                    </form>
+                  )}
+                </div>
+              ) : (
+                /* ================= STANDARD DESKTOP SIGN IN (USERS LEFT / LOGIN RIGHT) ================= */
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: isCompactViewport ? '1fr' : 'minmax(250px, 1fr) minmax(290px, 1.05fr)',
+                    gap: isCompactViewport ? 18 : 26,
+                    alignItems: 'stretch',
+                  }}
+                >
+                  {/* LEFT COLUMN: Staff Accounts */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      borderRight: isCompactViewport ? 'none' : '1px solid #E2E8F0',
+                      paddingRight: isCompactViewport ? 0 : 24,
+                    }}
+                  >
+                    <div style={{ marginBottom: 14 }}>
+                      <h1 style={{ fontSize: 21, fontWeight: 800, color: '#0F172A', margin: '0 0 3px' }}>
+                        {lang === 'ta' ? 'மீண்டும் வருக' : 'Welcome back'}
+                      </h1>
+                      <p style={{ color: '#64748B', fontSize: 12.5, margin: 0 }}>
+                        {lang === 'ta'
+                          ? 'உங்கள் பணியாளர் கணக்கைத் தேர்ந்தெடுக்கவும்'
+                          : 'Select your staff account on the left'}
+                      </p>
+                    </div>
+
+                    {trialCreds && (
+                      <div
+                        style={{
+                          marginBottom: 12,
+                          padding: '9px 11px',
+                          borderRadius: 10,
+                          background: '#FFFBEB',
+                          border: '1px solid #FDE68A',
+                          fontSize: 11.5,
+                          color: '#92400E',
+                        }}
+                      >
+                        <strong style={{ display: 'block', marginBottom: 3 }}>
+                          {lang === 'ta' ? 'மாதிரி கணக்கு PIN-கள்:' : 'Demo Account PINs:'}
+                        </strong>
+                        {trialCreds.map((c) => (
+                          <div key={c.name}>
+                            {c.name} ({c.role}): <strong>{c.pin}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Staff Selector Cards */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gap: 8,
+                        maxHeight: isCompactViewport ? 180 : 300,
+                        overflowY: 'auto',
+                        alignContent: 'start',
+                        flex: 1,
+                      }}
+                    >
+                      {activeStaffList.map((staff) => {
+                        const isSelected = selectedStaff?.id === staff.id;
+                        const meta = roleMeta[staff.role] || roleMeta.employee;
+                        return (
+                          <button
+                            key={staff.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedStaff(staff);
+                              setPin('');
+                              setError('');
+                              speak(staff.name, staff.name_ta || staff.name);
+                              focusPinInput();
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '10px 12px',
+                              borderRadius: 12,
+                              border: isSelected ? '2px solid #0284C7' : '1px solid #E2E8F0',
+                              background: isSelected ? '#F0F9FF' : '#FFFFFF',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              transition: 'all 0.12s ease',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <span
+                                style={{
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: 10,
+                                  background: isSelected ? '#0284C7' : '#E2E8F0',
+                                  color: isSelected ? '#FFFFFF' : '#334155',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontWeight: 800,
+                                  fontSize: 12,
+                                }}
+                              >
+                                {getInitials(staff.name)}
+                              </span>
+                              <div>
+                                <div style={{ fontWeight: 800, fontSize: 14, color: '#0F172A' }}>
+                                  {lang === 'ta' && staff.name_ta ? staff.name_ta : staff.name}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 800,
+                                      padding: '1px 7px',
+                                      borderRadius: 999,
+                                      background: meta.badgeBg,
+                                      color: meta.badgeText,
+                                    }}
+                                  >
+                                    {lang === 'ta' ? meta.labelTa : meta.labelEn}
+                                  </span>
+                                  {staff.is_locked && (
+                                    <span style={{ fontSize: 11, fontWeight: 700, color: '#DC2626' }}>
+                                      {lang === 'ta' ? 'பூட்டப்பட்டது' : 'Locked'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            {isSelected && (
+                              <span style={{ color: '#0284C7' }}>
+                                <Icon name="check" size={18} />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* RIGHT COLUMN: PIN Input, Keypad & Sign In */}
+                  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    {selectedStaff && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          marginBottom: 10,
+                          padding: '6px 10px',
+                          borderRadius: 10,
+                          background: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
+                          fontSize: 12.5,
+                          color: '#334155',
+                          fontWeight: 700,
+                        }}
+                      >
+                        <span>
+                          {lang === 'ta' ? 'கணக்கு:' : 'Signing in as:'}{' '}
+                          <strong style={{ color: '#0F172A' }}>
+                            {lang === 'ta' && selectedStaff.name_ta ? selectedStaff.name_ta : selectedStaff.name}
+                          </strong>
+                        </span>
+                        <span style={{ fontSize: 11, color: '#0284C7', fontWeight: 800 }}>PIN</span>
+                      </div>
+                    )}
+
+                  {/* PIN Input */}
+                  <div style={{ marginBottom: 12 }}>
+                    <div
+                      onClick={() => pinInputRef.current?.focus()}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        background: pinFocused ? '#FFFFFF' : '#F8FAFC',
+                        border: error
+                          ? '1.5px solid #DC2626'
+                          : pinFocused
+                            ? '1.5px solid #0284C7'
+                            : '1.5px solid #CBD5E1',
+                        boxShadow: pinFocused ? '0 0 0 3px rgba(2, 132, 199, 0.12)' : 'none',
+                        borderRadius: 12,
+                        padding: '8px 12px',
+                        cursor: 'text',
+                      }}
+                    >
+                      <input
+                        ref={pinInputRef}
+                        autoFocus
+                        type={showPin ? 'text' : 'password'}
+                        inputMode="numeric"
+                        value={pin}
+                        onFocus={() => setPinFocused(true)}
+                        onBlur={() => setPinFocused(false)}
+                        onChange={(e) => {
+                          if (error) setError('');
+                          setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && selectedStaff && pin.length >= 4 && !loading) {
+                            e.preventDefault();
+                            submitPinLogin();
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setPin('');
+                            setError('');
+                          }
+                        }}
+                        placeholder={lang === 'ta' ? 'PIN உள்ளிடவும் (4-8 எண்கள்)' : 'Enter PIN (4–8 digits)'}
+                        style={{
+                          flex: 1,
+                          border: 'none',
+                          outline: 'none',
+                          background: 'transparent',
+                          fontSize: 16,
+                          fontWeight: 800,
+                          letterSpacing: showPin ? '0.15em' : '0.3em',
+                          color: '#0F172A',
+                        }}
+                      />
                       <button
                         type="button"
-                        disabled={loading}
-                        onClick={() => setConfirmResetTrial(false)}
+                        onClick={() => setShowPin((v) => !v)}
                         style={{
-                          padding: '9px 12px',
-                          background: '#FFFFFF',
-                          color: '#475569',
-                          border: '1px solid #CBD5E1',
-                          borderRadius: 8,
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#64748B',
                           fontSize: 12,
                           fontWeight: 700,
                           cursor: 'pointer',
+                          padding: '2px 6px',
                         }}
                       >
-                        {lang === 'ta' ? 'ரத்து' : 'Cancel'}
+                        {showPin ? (lang === 'ta' ? 'மறை' : 'Hide') : lang === 'ta' ? 'காட்டு' : 'Show'}
                       </button>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {error && (
+                    <div
+                      style={{
+                        marginBottom: 12,
+                        padding: '8px 12px',
+                        borderRadius: 10,
+                        background: '#FEF2F2',
+                        border: '1px solid #FECACA',
+                        color: '#DC2626',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <Icon name="warning" size={15} />
+                      <span>{error}</span>
+                    </div>
+                  )}
+
+                  {/* Compact Numeric Keypad */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginBottom: 12 }}>
+                    {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                      <button
+                        key={digit}
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setPin((prev) => (prev.length < 8 ? prev + digit : prev));
+                          focusPinInput();
+                        }}
+                        style={{
+                          padding: '9px 0',
+                          background: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
+                          borderRadius: 8,
+                          fontSize: 15,
+                          fontWeight: 800,
+                          color: '#0F172A',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {digit}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPin('');
+                        setError('');
+                        focusPinInput();
+                      }}
+                      style={{
+                        padding: '9px 0',
+                        background: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: 8,
+                        fontSize: 12,
+                        fontWeight: 800,
+                        color: '#64748B',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {lang === 'ta' ? 'அழி' : 'Clear'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setPin((prev) => (prev.length < 8 ? prev + '0' : prev));
+                        focusPinInput();
+                      }}
+                      style={{
+                        padding: '9px 0',
+                        background: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: 8,
+                        fontSize: 15,
+                        fontWeight: 800,
+                        color: '#0F172A',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      0
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setPin((prev) => prev.slice(0, -1));
+                        focusPinInput();
+                      }}
+                      style={{
+                        padding: '9px 0',
+                        background: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: 8,
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: '#64748B',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ⌫
+                    </button>
+                  </div>
+
+                  {/* Sign In Button */}
+                  <button
+                    type="button"
+                    disabled={!selectedStaff || pin.length < 4 || loading}
+                    onClick={() => submitPinLogin()}
+                    style={{
+                      width: '100%',
+                      padding: '12px 18px',
+                      background: !selectedStaff || pin.length < 4 || loading ? '#CBD5E1' : '#0284C7',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: 12,
+                      fontSize: 15,
+                      fontWeight: 800,
+                      cursor: !selectedStaff || pin.length < 4 || loading ? 'not-allowed' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Icon name="check" size={18} />
+                    <span>{loading ? (lang === 'ta' ? 'உள்நுழைகிறது...' : 'Signing in...') : t('signIn')}</span>
+                  </button>
+
+                  {status?.trialMode && (
+                    <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px dashed #CBD5E1' }}>
+                      {!confirmResetTrial ? (
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => setConfirmResetTrial(true)}
+                          style={{
+                            width: '100%',
+                            padding: '9px 12px',
+                            background: '#FFFBEB',
+                            color: '#B45309',
+                            border: '1px solid #FDE68A',
+                            borderRadius: 10,
+                            fontSize: 12,
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {lang === 'ta'
+                            ? 'டெமோவை நீக்கி உண்மையான கடையை உருவாக்கு'
+                            : 'Exit Demo & Create Your Own Shop'}
+                        </button>
+                      ) : (
+                        <div
+                          style={{
+                            padding: 10,
+                            borderRadius: 10,
+                            background: '#FEF2F2',
+                            border: '1px solid #FECACA',
+                            display: 'grid',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ fontSize: 12, fontWeight: 700, color: '#991B1B' }}>
+                            {lang === 'ta'
+                              ? 'அனைத்து டெமோ தரவும் அழிக்கப்பட்டு புதிய கடை அமைப்பு திரை திறக்கப்படும்.'
+                              : 'This will clear all demo data and open setup for your real shop.'}
+                          </div>
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={async () => {
+                                setLoading(true);
+                                setError('');
+                                try {
+                                  await api.resetTrial();
+                                  setConfirmResetTrial(false);
+                                  setPin('');
+                                  setTrialCreds(null);
+                                  setSetupMode('custom');
+                                  await loadStatus();
+                                } catch (err) {
+                                  setError(err instanceof Error ? err.message : 'Failed to reset demo shop');
+                                } finally {
+                                  setLoading(false);
+                                }
+                              }}
+                              style={{
+                                flex: 1,
+                                padding: '8px 10px',
+                                background: '#DC2626',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                borderRadius: 8,
+                                fontSize: 12,
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {lang === 'ta' ? 'ஆம், புதிய கடை அமை' : 'Yes, Reset & Create Shop'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loading}
+                              onClick={() => setConfirmResetTrial(false)}
+                              style={{
+                                padding: '8px 10px',
+                                background: '#FFFFFF',
+                                color: '#475569',
+                                border: '1px solid #CBD5E1',
+                                borderRadius: 8,
+                                fontSize: 12,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {lang === 'ta' ? 'ரத்து' : 'Cancel'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  </div>
+                </div>
+              )}
+            </section>
           </div>
         )}
       </main>
-
-      {/* Footer */}
-      <footer
-        style={{
-          padding: '16px 32px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          color: '#94A3B8',
-          fontSize: 12,
-          fontWeight: 700,
-        }}
-      >
-        <span>💧 {lang === 'ta' ? 'பாதுகாப்பான ஆஃப்லைன் மொத்த பில்லிங்' : 'Wholesale Bottled Water Billing System'}</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#22C55E', display: 'inline-block' }} />
-          {lang === 'ta' ? 'கடை சர்வர் இணைக்கப்பட்டுள்ளது' : 'Local Shop Database Online'}
-        </span>
-      </footer>
     </div>
   );
 }

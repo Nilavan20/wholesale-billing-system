@@ -8,12 +8,30 @@ const { migrateLegacyUserData, waitForServerReady } = require('./startup-helpers
 
 // Ensure consistent userData directory (%APPDATA%\Water Business Manager) across all builds
 app.setName('Water Business Manager');
+if (process.env.WBM_USER_DATA_DIR) {
+  app.setPath('userData', process.env.WBM_USER_DATA_DIR);
+}
 
 let mainWindow = null;
 let serverHandle = null;
 let updaterController = null;
 let isQuitting = false;
 let serverStarted = false;
+
+function logDiag(level, message) {
+  try {
+    const logsDir = path.join(app.getPath('userData'), 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const logFile = path.join(logsDir, 'startup.log');
+    if (fs.existsSync(logFile) && fs.statSync(logFile).size > 262144) {
+      fs.writeFileSync(logFile, '', 'utf8');
+    }
+    const line = `[${new Date().toISOString()}] [${level}] ${String(message)}\n`;
+    fs.appendFileSync(logFile, line, 'utf8');
+  } catch {
+    // never fail app execution due to diagnostic logging
+  }
+}
 
 async function createAppWindow() {
   if (serverStarted) {
@@ -69,18 +87,21 @@ async function createAppWindow() {
 
   const { startDesktopServer } = await import(pathToFileURL(serverModulePath).href);
   serverHandle = await startDesktopServer(distDir, 3000);
+  logDiag('INFO', `Embedded server listening at ${serverHandle.url} (packaged=${app.isPackaged})`);
   await waitForServerReady(serverHandle.url, 10000);
 
   if (isQuitting) {
     return;
   }
 
+  const windowIconPath = path.join(__dirname, '..', 'assets', 'app.ico');
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 840,
     minWidth: 960,
     minHeight: 640,
     title: 'Water Business Manager',
+    icon: fs.existsSync(windowIconPath) ? windowIconPath : undefined,
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -121,6 +142,20 @@ async function createAppWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+  });
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    logDiag('ERROR', `did-fail-load code=${errorCode} desc=${errorDescription} url=${validatedURL}`);
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    logDiag('ERROR', `render-process-gone reason=${details && details.reason}`);
+  });
+
+  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2) {
+      logDiag('RENDERER', `level=${level} ${sourceId}:${line} ${message}`);
+    }
   });
 
   await mainWindow.loadURL(serverHandle.url);

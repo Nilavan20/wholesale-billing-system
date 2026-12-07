@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,11 +25,57 @@ const DB_FILE = process.env.DB_PATH
 
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
-export const db = new DatabaseSync(DB_FILE);
+const mainDb = new DatabaseSync(DB_FILE);
+mainDb.exec('PRAGMA journal_mode = WAL;');
+mainDb.exec('PRAGMA foreign_keys = ON;');
+mainDb.exec('PRAGMA busy_timeout = 5000;');
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA busy_timeout = 5000;');
+const dbContext = new AsyncLocalStorage<DatabaseSync>();
+let tutorialDb: DatabaseSync | null = null;
+const TUTORIAL_DB_FILE = `${DB_FILE}.tutorial`;
+
+export const db: DatabaseSync = new Proxy(mainDb, {
+  get(target, prop) {
+    const active = dbContext.getStore() ?? target;
+    const val = (active as unknown as Record<PropertyKey, unknown>)[prop];
+    return typeof val === 'function' ? val.bind(active) : val;
+  },
+});
+
+export function runWithMainDb<T>(fn: () => T): T {
+  return dbContext.run(mainDb, fn);
+}
+
+function getOrOpenTutorialDb(): DatabaseSync {
+  if (tutorialDb) return tutorialDb;
+  const instance = new DatabaseSync(TUTORIAL_DB_FILE);
+  instance.exec('PRAGMA journal_mode = WAL;');
+  instance.exec('PRAGMA foreign_keys = ON;');
+  instance.exec('PRAGMA busy_timeout = 5000;');
+  tutorialDb = instance;
+  return instance;
+}
+
+export function runWithTutorialDb<T>(fn: () => T): T {
+  const tDb = getOrOpenTutorialDb();
+  return dbContext.run(tDb, fn);
+}
+
+export function closeAllDatabases(): void {
+  if (tutorialDb) {
+    try {
+      tutorialDb.close();
+    } catch {
+      // ignore
+    }
+    tutorialDb = null;
+  }
+  try {
+    mainDb.close();
+  } catch {
+    // ignore
+  }
+}
 
 export function initDatabase(): void {
   db.exec(`
@@ -267,7 +314,7 @@ export function initDatabase(): void {
   runSchemaMigrations();
 }
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 interface SchemaMigration {
   version: number;
@@ -291,6 +338,28 @@ const SCHEMA_MIGRATIONS: SchemaMigration[] = [
       safeAlter(`ALTER TABLE stock_batches ADD COLUMN batch_number INTEGER NOT NULL DEFAULT 1`);
       safeAlter(`ALTER TABLE stock_batches ADD COLUMN selling_price_cents INTEGER NOT NULL DEFAULT 0`);
       safeAlter(`ALTER TABLE customers ADD COLUMN credit_limit_cents INTEGER NOT NULL DEFAULT 0`);
+    },
+  },
+  {
+    version: 2,
+    name: 'onboarding-and-tutorial-v2',
+    up: () => {
+      try {
+        db.exec(`ALTER TABLE staff ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0`);
+      } catch {
+        // Column already exists
+      }
+      // Mark all pre-existing staff accounts as completed so upgrades never force onboarding
+      db.exec(`UPDATE staff SET onboarding_completed = 1 WHERE onboarding_completed = 0`);
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS tutorial_records (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          table_name TEXT NOT NULL,
+          record_id TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `);
     },
   },
 ];
@@ -1039,6 +1108,7 @@ export function resetTrialShop(): void {
     db.exec(`DROP TRIGGER IF EXISTS audit_log_no_delete;`);
 
     const tablesToClear = [
+      'tutorial_records',
       'sessions',
       'idempotency_keys',
       'setup_requests',
@@ -1070,6 +1140,209 @@ export function resetTrialShop(): void {
     `);
     db.prepare(`INSERT OR IGNORE INTO shop_details (id) VALUES (1)`).run();
   });
+}
+
+export function isTutorialActive(): boolean {
+  const row = mainDb.prepare(`SELECT value FROM app_meta WHERE key = 'tutorial_active'`).get() as
+    | { value: string }
+    | undefined;
+  return row?.value === '1';
+}
+
+export function trackTutorialRecordIfActive(_tableName: string, _recordId: string): void {
+  // No-op when using isolated tutorial database (${DB_FILE}.tutorial)
+}
+
+export function getTutorialSummary(): {
+  products: number;
+  batches: number;
+  customers: number;
+  invoices: number;
+  payments: number;
+} {
+  if (!isTutorialActive() && !fs.existsSync(TUTORIAL_DB_FILE)) {
+    return { products: 0, batches: 0, customers: 0, invoices: 0, payments: 0 };
+  }
+  return runWithTutorialDb(() => ({
+    products: Number((db.prepare(`SELECT COUNT(*) AS c FROM products`).get() as { c: number }).c ?? 0),
+    batches: Number((db.prepare(`SELECT COUNT(*) AS c FROM stock_batches`).get() as { c: number }).c ?? 0),
+    customers: Number((db.prepare(`SELECT COUNT(*) AS c FROM customers`).get() as { c: number }).c ?? 0),
+    invoices: Number((db.prepare(`SELECT COUNT(*) AS c FROM invoices`).get() as { c: number }).c ?? 0),
+    payments: Number((db.prepare(`SELECT COUNT(*) AS c FROM payments`).get() as { c: number }).c ?? 0),
+  }));
+}
+
+export function getTutorialStatus(): {
+  active: boolean;
+  recordCount: number;
+  summary: { products: number; batches: number; customers: number; invoices: number; payments: number };
+} {
+  const active = isTutorialActive();
+  const summary = active
+    ? getTutorialSummary()
+    : { products: 0, batches: 0, customers: 0, invoices: 0, payments: 0 };
+  const recordCount =
+    summary.products + summary.batches + summary.customers + summary.invoices + summary.payments;
+  return { active, recordCount, summary };
+}
+
+/**
+ * Starts an isolated SQLite tutorial database (`${DB_FILE}.tutorial`) so all
+ * training operations (products, stock, customers, invoices, payments, reports)
+ * run through the real UI & API without ever touching the real business database.
+ */
+export function startTutorialSandbox(actor: {
+  id: string;
+  name: string;
+  role: StaffRole;
+}): { ok: boolean; active: boolean; seeded: boolean; recordCount: number } {
+  if (isTutorialActive() && fs.existsSync(TUTORIAL_DB_FILE)) {
+    const st = getTutorialStatus();
+    return { ok: true, active: true, seeded: false, recordCount: st.recordCount };
+  }
+
+  // Close & remove any stale tutorial DB files first
+  if (tutorialDb) {
+    try {
+      tutorialDb.close();
+    } catch {
+      // ignore
+    }
+    tutorialDb = null;
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    const f = `${TUTORIAL_DB_FILE}${suffix}`;
+    if (fs.existsSync(f)) {
+      fs.unlinkSync(f);
+    }
+  }
+
+  // Read staff rows from mainDb (for FK integrity in tutorialDb)
+  const staffRows = mainDb
+    .prepare(
+      `SELECT id, name, name_ta, role, pin_salt, pin_hash, is_active, failed_attempts, locked_until_ms, onboarding_completed, created_at, updated_at
+       FROM staff`,
+    )
+    .all() as Array<Record<string, unknown>>;
+
+  const now = getColomboTimestamp();
+  const today = getColomboBusinessDate();
+
+  runWithTutorialDb(() => {
+    initDatabase();
+
+    withTransaction(() => {
+      for (const s of staffRows) {
+        db.prepare(
+          `INSERT OR IGNORE INTO staff (
+             id, name, name_ta, role, pin_salt, pin_hash, is_active,
+             failed_attempts, locked_until_ms, onboarding_completed, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          String(s.id),
+          String(s.name),
+          String(s.name_ta || ''),
+          String(s.role),
+          String(s.pin_salt),
+          String(s.pin_hash),
+          Number(s.is_active ?? 1),
+          Number(s.failed_attempts ?? 0),
+          typeof s.locked_until_ms === 'number' ? s.locked_until_ms : null,
+          Number(s.onboarding_completed ?? 0),
+          String(s.created_at || now),
+          String(s.updated_at || now),
+        );
+      }
+
+      db.prepare(
+        `UPDATE shop_details
+         SET name_en = 'Thivi Water Training Shop',
+             name_ta = 'திவி குடிநீர் பயிற்சி கடை',
+             address_en = 'Training Workspace (Temporary)',
+             address_ta = 'பயிற்சி முகவரி (தற்காலிகம்)',
+             phone = '077 000 0000',
+             updated_at = ?
+         WHERE id = 1`,
+      ).run(now);
+
+      // Employees/Cashiers cannot create products or receive stock, so seed starter
+      // tutorial catalog & a credit customer for their billing/payment practice.
+      if (actor.role === 'employee') {
+        db.prepare(
+          `INSERT INTO products (
+             type_id, sku, name_en, name_ta, sold_by, selling_price_cents,
+             default_buying_cost_cents, is_returnable, stock_qty, low_stock_threshold,
+             used_empties_count, damaged_empties_count, is_archived, created_at, updated_at
+           ) VALUES ('TUT-PRD-19L', 'TUT-19L', '19 L Water Can (Tutorial)', '19 L கேன் (பயிற்சி)', 'can', 35000, 15000, 1, 25, 10, 5, 0, 0, ?, ?)`,
+        ).run(now, now);
+
+        db.prepare(
+          `INSERT INTO stock_batches (
+             id, batch_number, product_type_id, received_qty, remaining_qty,
+             buying_cost_cents, selling_price_cents, note, created_by_id, created_by_name, created_at
+           ) VALUES ('TUT-BCH-19L', 1, 'TUT-PRD-19L', 25, 25, 15000, 35000, 'Tutorial stock', ?, ?, ?)`,
+        ).run(actor.id, actor.name, now);
+
+        db.prepare(
+          `INSERT INTO customers (
+             id, name, name_ta, phone, address, balance_cents, credit_limit_cents, is_archived, created_at, updated_at
+           ) VALUES ('TUT-CUST-A', 'Tutorial Customer A', 'பயிற்சி வாடிக்கையாளர் A', '0770000001', 'Sample Street', 35000, 100000, 0, ?, ?)`,
+        ).run(now, now);
+
+        db.prepare(
+          `INSERT INTO customer_can_holdings (customer_id, product_type_id, qty_held, updated_at)
+           VALUES ('TUT-CUST-A', 'TUT-PRD-19L', 2, ?)`,
+        ).run(now);
+
+        db.prepare(
+          `INSERT INTO invoices (
+             id, invoice_number, customer_id, staff_id, staff_name, status,
+             business_date_colombo, subtotal_cents, discount_cents, invoice_total_cents,
+             payment_method, tendered_cents, invoice_paid_cents, old_debt_applied_cents,
+             change_cents, invoice_due_cents, total_internal_cost_cents, snapshot_json, created_at
+           ) VALUES ('TUT-INV-1', 'TUT-INV-0001', 'TUT-CUST-A', ?, ?, 'active', ?, 35000, 0, 35000, 'cash', 0, 0, 0, 0, 35000, 15000, '{"tutorial":true}', ?)`,
+        ).run(actor.id, actor.name, today, now);
+      }
+    });
+  });
+
+  mainDb.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('tutorial_active', '1')`).run();
+  const finalStatus = getTutorialStatus();
+  return { ok: true, active: true, seeded: true, recordCount: finalStatus.recordCount };
+}
+
+/**
+ * Closes and deletes ONLY the isolated tutorial database (`${DB_FILE}.tutorial*`)
+ * and resets `tutorial_active = '0'` on `mainDb`. Real business records, staff,
+ * shop details, and audit logs in `mainDb` are never touched. Idempotent to retry.
+ */
+export function cleanupTutorialSandbox(): { ok: boolean; removedCount: number } {
+  let removedCount = 0;
+
+  if (tutorialDb) {
+    try {
+      tutorialDb.close();
+    } catch {
+      // ignore
+    }
+    tutorialDb = null;
+  }
+
+  for (const suffix of ['', '-wal', '-shm']) {
+    const f = `${TUTORIAL_DB_FILE}${suffix}`;
+    if (fs.existsSync(f)) {
+      fs.unlinkSync(f);
+      removedCount += 1;
+    }
+  }
+
+  mainDb.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('tutorial_active', '0')`).run();
+
+  if (fs.existsSync(TUTORIAL_DB_FILE)) {
+    throw new Error('Tutorial database file could not be removed.');
+  }
+
+  return { ok: true, removedCount };
 }
 
 export function createDatabaseBackup(targetPath: string): void {

@@ -4,23 +4,30 @@ import os from 'node:os';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  cleanupTutorialSandbox,
   createDatabaseBackup,
   db,
   generateNextInvoiceNumber,
   getNextBatchNumber,
   getShopDetails,
   getStarterBindings,
+  getTutorialStatus,
   hashPayload,
   hashPin,
   hashToken,
   isTrialModeActive,
+  isTutorialActive,
   listDatabaseBackups,
   mapAuditRow,
   recordStockMovement,
   resetTrialShop,
+  runWithMainDb,
+  runWithTutorialDb,
   seedDisposableTrialScenario,
   stageDatabaseRestore,
+  startTutorialSandbox,
   stripSnapshotCosts,
+  trackTutorialRecordIfActive,
   verifyPin,
   withTransaction,
   writeAuditLog,
@@ -288,33 +295,39 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): voi
     return;
   }
   const tokenHash = hashToken(token);
-  const row = db
-    .prepare(
-      `SELECT s.token_hash, s.last_seen_ms, st.id, st.name, st.name_ta, st.role, st.is_active, st.locked_until_ms
-       FROM sessions s
-       JOIN staff st ON st.id = s.staff_id
-       WHERE s.token_hash = ?`,
-    )
-    .get(tokenHash) as Record<string, unknown> | undefined;
+  const authResult = runWithMainDb(() => {
+    const row = db
+      .prepare(
+        `SELECT s.token_hash, s.last_seen_ms, st.id, st.name, st.name_ta, st.role, st.is_active, st.locked_until_ms
+         FROM sessions s
+         JOIN staff st ON st.id = s.staff_id
+         WHERE s.token_hash = ?`,
+      )
+      .get(tokenHash) as Record<string, unknown> | undefined;
 
-  if (!row || Number(row.is_active) !== 1) {
-    res.status(401).json({ error: 'Session expired or revoked', code: 'session_revoked' });
+    if (!row || Number(row.is_active) !== 1) {
+      return { ok: false as const, error: 'Session expired or revoked', code: 'session_revoked' };
+    }
+
+    if (typeof row.locked_until_ms === 'number' && row.locked_until_ms > Date.now()) {
+      db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
+      return { ok: false as const, error: 'Session expired or revoked', code: 'session_revoked' };
+    }
+
+    if (Date.now() - Number(row.last_seen_ms) > SESSION_IDLE_MS) {
+      db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
+      return { ok: false as const, error: 'Session expired', code: 'session_expired' };
+    }
+
+    db.prepare(`UPDATE sessions SET last_seen_ms = ? WHERE token_hash = ?`).run(Date.now(), tokenHash);
+    return { ok: true as const, row };
+  });
+
+  if (!authResult.ok) {
+    res.status(401).json({ error: authResult.error, code: authResult.code });
     return;
   }
-
-  if (typeof row.locked_until_ms === 'number' && row.locked_until_ms > Date.now()) {
-    db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
-    res.status(401).json({ error: 'Session expired or revoked', code: 'session_revoked' });
-    return;
-  }
-
-  if (Date.now() - Number(row.last_seen_ms) > SESSION_IDLE_MS) {
-    db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
-    res.status(401).json({ error: 'Session expired', code: 'session_expired' });
-    return;
-  }
-
-  db.prepare(`UPDATE sessions SET last_seen_ms = ? WHERE token_hash = ?`).run(Date.now(), tokenHash);
+  const row = authResult.row;
 
   req.staff = {
     id: String(row.id),
@@ -423,13 +436,33 @@ function computeColomboDateRange(
 export function createApiRouter(): express.Router {
   const router = express.Router();
 
+  // Route business operations to the isolated tutorial SQLite database when
+  // server-side training mode is active; auth, staff, tutorial & admin backups
+  // always stay on the primary database.
+  router.use((req: Request, _res: Response, next: NextFunction) => {
+    const p = req.path || '';
+    const isMainDbOnlyRoute =
+      p.startsWith('/auth/') ||
+      p.startsWith('/tutorial/') ||
+      p.startsWith('/staff') ||
+      p.startsWith('/audit-log') ||
+      p.startsWith('/backup/') ||
+      p.startsWith('/admin/backup') ||
+      p.startsWith('/admin/restore-backup');
+    if (!isMainDbOnlyRoute && isTutorialActive()) {
+      runWithTutorialDb(() => next());
+      return;
+    }
+    runWithMainDb(() => next());
+  });
+
   // =========================================================================
   // 1. AUTHENTICATION, FIRST-RUN OWNER SETUP & DISPOSABLE TRIAL SCENARIO
   // =========================================================================
   router.get('/auth/status', (_req: Request, res: Response) => {
     const rows = db
       .prepare(
-        `SELECT id, name, name_ta, role, is_active, locked_until_ms
+        `SELECT id, name, name_ta, role, is_active, locked_until_ms, onboarding_completed
          FROM staff
          WHERE is_active = 1
          ORDER BY CASE role WHEN 'owner' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END, name ASC`,
@@ -444,6 +477,7 @@ export function createApiRouter(): express.Router {
     res.json({
       initialized: totalStaff > 0,
       trialMode: isTrialModeActive(),
+      tutorialActive: isTutorialActive(),
       shopNameEn: shop.nameEn,
       shopNameTa: shop.nameTa,
       staff: rows.map((r) => {
@@ -459,6 +493,7 @@ export function createApiRouter(): express.Router {
           is_active: Number(r.is_active) === 1,
           is_locked: lockedUntilMs !== null,
           locked_until_ms: lockedUntilMs,
+          onboarding_completed: Number(r.onboarding_completed ?? 0) === 1,
         };
       }),
     });
@@ -539,8 +574,10 @@ export function createApiRouter(): express.Router {
             name: String(ownerName).trim(),
             name_ta: String(ownerNameTa || '').trim(),
             role: 'owner' as StaffRole,
+            onboarding_completed: false,
           },
           trialMode: false,
+          tutorialActive: false,
         };
       });
 
@@ -704,9 +741,52 @@ export function createApiRouter(): express.Router {
         name: String(staffRow.name),
         name_ta: String(staffRow.name_ta || ''),
         role: staffRow.role as StaffRole,
+        onboarding_completed: Number(staffRow.onboarding_completed ?? 0) === 1,
       },
       trialMode: isTrialModeActive(),
+      tutorialActive: isTutorialActive(),
     });
+  });
+
+  router.post('/auth/onboarding/complete', requireAuth, (req: AuthedRequest, res: Response) => {
+    const staffId = req.staff!.id;
+    withTransaction(() => {
+      db.prepare(`UPDATE staff SET onboarding_completed = 1, updated_at = ? WHERE id = ?`).run(
+        getColomboTimestamp(),
+        staffId,
+      );
+    });
+    res.json({ ok: true, onboarding_completed: true });
+  });
+
+  router.get('/tutorial/status', requireAuth, (_req: AuthedRequest, res: Response) => {
+    res.json(getTutorialStatus());
+  });
+
+  router.post('/tutorial/start', requireAuth, (req: AuthedRequest, res: Response) => {
+    try {
+      const result = startTutorialSandbox({
+        id: req.staff!.id,
+        name: req.staff!.name,
+        role: req.staff!.role,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to start tutorial workspace.',
+      });
+    }
+  });
+
+  router.post('/tutorial/cleanup', requireAuth, (_req: AuthedRequest, res: Response) => {
+    try {
+      const result = cleanupTutorialSandbox();
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to clean up tutorial data.',
+      });
+    }
   });
 
   router.get('/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
@@ -1071,6 +1151,7 @@ export function createApiRouter(): express.Router {
           });
 
           const row = db.prepare(`SELECT * FROM products WHERE type_id = ?`).get(typeId) as Record<string, unknown>;
+          trackTutorialRecordIfActive('products', typeId);
           return formatProductForClient(row, true);
         });
 
@@ -1774,6 +1855,7 @@ export function createApiRouter(): express.Router {
       });
 
       const fresh = db.prepare(`SELECT * FROM customers WHERE id = ?`).get(id) as Record<string, unknown>;
+      trackTutorialRecordIfActive('customers', id);
       return formatCustomerForClient(fresh);
     });
 
@@ -2138,8 +2220,8 @@ export function createApiRouter(): express.Router {
         if (String(customer_id) === 'CUST-WALKIN') {
           const nowTs = getColomboTimestamp();
           db.prepare(
-            `INSERT OR IGNORE INTO customers (id, name, name_ta, phone, address, credit_limit_cents, balance_cents, customer_type, is_archived, created_at, updated_at)
-             VALUES ('CUST-WALKIN', 'Walk-in Cash Customer', 'நேரடி ரொக்க வாடிக்கையாளர்', '', '', 0, 0, 'retail', 0, ?, ?)`,
+            `INSERT OR IGNORE INTO customers (id, name, name_ta, phone, address, credit_limit_cents, balance_cents, is_archived, created_at, updated_at)
+             VALUES ('CUST-WALKIN', 'Walk-in Cash Customer', 'நேரடி ரொக்க வாடிக்கையாளர்', '', '', 0, 0, 0, ?, ?)`,
           ).run(nowTs, nowTs);
         }
 
@@ -2598,6 +2680,7 @@ export function createApiRouter(): express.Router {
           .prepare(`SELECT COALESCE(SUM(qty_held), 0) AS total_held FROM customer_can_holdings WHERE customer_id = ?`)
           .get(String(customer_id)) as { total_held: number };
 
+        trackTutorialRecordIfActive('invoices', invoiceId);
         writeAuditLog({
           actorId: req.staff!.id,
           actorName: req.staff!.name,

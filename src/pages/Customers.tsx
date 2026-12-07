@@ -224,7 +224,7 @@ export function Customers({
   };
 
   return (
-    <div className="workflow-page customers-page">
+    <div className="workflow-page customers-page" data-tour="customers-workspace">
       <div
         className="page-title compact"
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
@@ -337,6 +337,7 @@ export function Customers({
               <button
                 type="button"
                 className="btn-add-customer-quick"
+                data-tour="customers-add-btn"
                 onClick={() => setShowAddModal(true)}
                 style={{
                   display: 'flex',

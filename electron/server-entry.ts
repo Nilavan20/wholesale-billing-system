@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import { createPreUpdateBackup, db, initDatabase, runDailyAutoBackup } from '../src/server/db.ts';
+import { closeAllDatabases, createPreUpdateBackup, initDatabase, runDailyAutoBackup } from '../src/server/db.ts';
 import { createApiRouter } from '../src/server/routes.ts';
 
 export interface DesktopServerHandle {
@@ -64,11 +64,7 @@ export async function startDesktopServer(
     url: `http://${host}:${actualPort}`,
     createPreUpdateBackup,
     closeDatabase: () => {
-      try {
-        db.close();
-      } catch {
-        // ignore if already closed
-      }
+      closeAllDatabases();
     },
   };
 }

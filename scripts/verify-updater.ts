@@ -22,6 +22,7 @@ const dbPath = path.join(testDir, 'wholesale-billing.db');
 process.env.DB_PATH = dbPath;
 
 const {
+  CURRENT_SCHEMA_VERSION,
   initDatabase,
   db,
   getSchemaVersion,
@@ -90,7 +91,7 @@ async function run() {
 
   // 2. Database initialization, realistic business data, schema_version, and pre-update backup
   initDatabase();
-  assert.equal(getSchemaVersion(), 1);
+  assert.equal(getSchemaVersion(), CURRENT_SCHEMA_VERSION);
 
   db.prepare(
     `INSERT INTO staff (id, name, name_ta, role, pin_salt, pin_hash, is_active, failed_attempts, created_at, updated_at)
@@ -123,19 +124,20 @@ async function run() {
   assert.equal(badRestore.ok, false);
   console.log('  [PASS] Backup integrity check, safety snapshot, and restore staging verified');
 
-  // 4. Sequential transactional schema migration (v1 -> v2) preserves business data
+  // 4. Sequential transactional schema migration (vN -> vN+1) preserves business data
+  const nextSchemaVer = CURRENT_SCHEMA_VERSION + 1;
   const newVersion = runSchemaMigrations([
-    { version: 1, name: 'baseline-schema-v1', up: () => {} },
+    { version: CURRENT_SCHEMA_VERSION, name: 'baseline', up: () => {} },
     {
-      version: 2,
+      version: nextSchemaVer,
       name: 'add-test-meta-flag',
       up: () => {
-        db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('migrated_v2', 'yes')`).run();
+        db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('migrated_next', 'yes')`).run();
       },
     },
   ]);
-  assert.equal(newVersion, 2);
-  assert.equal(getSchemaVersion(), 2);
+  assert.equal(newVersion, nextSchemaVer);
+  assert.equal(getSchemaVersion(), nextSchemaVer);
   const custRow = db.prepare(`SELECT balance_cents FROM customers WHERE id = 'CUST-1'`).get() as { balance_cents: number };
   assert.equal(custRow.balance_cents, 25000);
   console.log('  [PASS] Transactional v1 -> v2 schema migration preserves customer & product data');

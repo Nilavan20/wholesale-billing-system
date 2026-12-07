@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../services/api';
+import { emitTrainingEvent } from '../../lib/trainingEvents';
 import type { Product, Role } from '../../types';
 import { Icon } from '../Icon';
 
@@ -45,6 +46,7 @@ export function AddProductModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    emitTrainingEvent('modal:add-product:opened');
     setError(null);
     if (preset) {
       setName(preset.name);
@@ -138,6 +140,7 @@ export function AddProductModal({
         token,
       );
       speak('Product created', 'புதிய பொருள் சேர்க்கப்பட்டது');
+      emitTrainingEvent('product:created', { name: created.name, type_id: created.type_id });
       showToast(
         lang === 'ta' ? `${created.ta || created.name} சேர்க்கப்பட்டது.` : `Product "${created.name}" created.`,
         'success',
@@ -220,7 +223,7 @@ export function AddProductModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 14, marginTop: 16 }}>
+        <form data-tour="add-product-form" onSubmit={handleSubmit} style={{ display: 'grid', gap: 14, marginTop: 16 }}>
           {error && (
             <div className="error-box" style={{ marginTop: 0 }}>
               <Icon name="warning" size={18} />

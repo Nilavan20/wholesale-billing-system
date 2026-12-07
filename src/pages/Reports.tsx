@@ -200,7 +200,7 @@ export function Reports({
   };
 
   return (
-    <div className="workflow-page reports-page inside-scroll">
+    <div className="workflow-page reports-page inside-scroll" data-tour="reports-workspace">
       <div
         className="page-title compact"
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}

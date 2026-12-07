@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
+import { emitTrainingEvent } from '../lib/trainingEvents';
 import type { Customer, Role } from '../types';
 import {
   dismissResolvedSettlement,
@@ -185,6 +186,12 @@ export function Payments({
     if (res.moneyJustConfirmed || res.cansJustConfirmed) {
       loadRecentPayments(cid);
       window.dispatchEvent(new CustomEvent('refresh-customer-data'));
+      if (res.moneyJustConfirmed) {
+        emitTrainingEvent('payment:recorded', {
+          amount: Number(rec.money?.payload.amount ?? 0),
+          customerName: rec.customerName,
+        });
+      }
     }
 
     const moneyAmt = Number(rec.money?.payload.amount ?? 0);
@@ -637,7 +644,7 @@ export function Payments({
   }
 
   return (
-    <div className="workflow-page payments-page">
+    <div className="workflow-page payments-page" data-tour="payments-workspace">
       {!queueReady && (
         <div
           className="workflow-card"

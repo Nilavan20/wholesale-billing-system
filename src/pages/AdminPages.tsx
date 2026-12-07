@@ -88,7 +88,7 @@ export function StaffPage({ token }: { token: string }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: 16, alignItems: 'start' }}>
-        <form className="workflow-card" onSubmit={handleCreate} style={{ display: 'grid', gap: 12 }}>
+        <form className="workflow-card" data-tour="staff-create-form" onSubmit={handleCreate} style={{ display: 'grid', gap: 12 }}>
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
             {lang === 'ta' ? 'புதிய பணியாளர் சேர்க்க' : 'Add Staff Account'}
           </h3>
@@ -286,7 +286,7 @@ export function ShopDetailsPage({
         </div>
       </div>
 
-      <form className="workflow-card narrow" onSubmit={handleSave} style={{ display: 'grid', gap: 14 }}>
+      <form className="workflow-card narrow" data-tour="business-profile-form" onSubmit={handleSave} style={{ display: 'grid', gap: 14 }}>
         <p style={{ margin: 0, fontSize: 13, color: '#64748b', fontWeight: 700 }}>
           {lang === 'ta'
             ? 'இங்கே உள்ளிடும் கடை விவரங்கள் புதிய பில்களில் மட்டும் இடம்பெறும். பழைய பில்களின் நகல் மாறாது.'
@@ -479,6 +479,7 @@ export function SettingsPage({
   lockMinutes,
   onLockMinutesChange,
   onLockNow,
+  onReplayWalkthrough,
 }: {
   token: string;
   role: Role;
@@ -486,6 +487,7 @@ export function SettingsPage({
   lockMinutes: number;
   onLockMinutesChange: (minutes: number) => void;
   onLockNow: () => void;
+  onReplayWalkthrough?: () => void;
 }) {
   const { lang, showToast } = useApp();
   const [currentPin, setCurrentPin] = useState('');
@@ -701,7 +703,7 @@ export function SettingsPage({
 
       <div style={{ display: 'grid', gap: 16, maxWidth: 680 }}>
         {/* 1. Change Own PIN */}
-        <form className="workflow-card" onSubmit={handleChangeOwnPin} style={{ display: 'grid', gap: 12 }}>
+        <form className="workflow-card" data-tour="settings-security-section" onSubmit={handleChangeOwnPin} style={{ display: 'grid', gap: 12 }}>
           <h3 style={{ margin: 0 }}>
             🔐 {lang === 'ta' ? 'எனது PIN எண்ணை மாற்று' : 'Change My PIN'}
           </h3>
@@ -867,7 +869,7 @@ export function SettingsPage({
 
         {/* 4. Owner Database Backup */}
         {role === 'owner' && (
-          <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
+          <div className="workflow-card" data-tour="settings-backup-section" style={{ display: 'grid', gap: 12 }}>
             <h3 style={{ margin: 0 }}>
               💾 {lang === 'ta' ? 'தரவுத்தள காப்புப் பிரதி (Backup)' : 'Database Backup'}
             </h3>
@@ -1084,6 +1086,33 @@ export function SettingsPage({
             </>
           )}
         </div>
+
+        {/* 6. Interactive Walkthrough Replay (All Roles) */}
+        {onReplayWalkthrough && (
+          <div className="workflow-card" style={{ display: 'grid', gap: 10 }}>
+            <h3 style={{ margin: 0 }}>
+              {lang === 'ta' ? 'வழிகாட்டி பயிற்சி (Walkthrough)' : 'Guided Walkthrough'}
+            </h3>
+            <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+              {lang === 'ta'
+                ? 'உங்கள் பதவிக்குரிய வழிகாட்டி பயிற்சியை மாதிரித் தரவுடன் எப்போது வேண்டுமானாலும் மீண்டும் பார்க்கலாம். உங்கள் உண்மையான கடை தரவு பாதிக்கப்படாது.'
+                : 'Replay the role-specific interactive tour using temporary sample data. Your real business records are never modified.'}
+            </p>
+            <div>
+              <button
+                type="button"
+                className="btn-modify-large"
+                style={{ background: '#0284C7' }}
+                onClick={onReplayWalkthrough}
+              >
+                <Icon name="check" size={16} />
+                <span>
+                  {lang === 'ta' ? 'எனது பயிற்சியை மீண்டும் தொடங்கு' : 'Replay My Walkthrough'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

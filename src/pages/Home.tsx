@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
-import type { IconName, Role, Screen, Product, Customer } from '../types';
+import { emitTrainingEvent } from '../lib/trainingEvents';
+import type { Role, Screen, Product, Customer } from '../types';
 import { Icon } from '../components/Icon';
 import { formatMoney } from '../utils/formatters';
 
@@ -144,48 +145,6 @@ export function Home({
     .filter((p) => (p.stock ?? 0) === 0 || ((p.low_stock_limit ?? 0) > 0 && (p.stock ?? 0) <= p.low_stock_limit!))
     .sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0));
 
-  const quickActions: Array<{
-    screen: Screen;
-    icon: IconName;
-    title: string;
-    desc: string;
-    tag: string;
-    accentColor: string;
-  }> = [
-    {
-      screen: 'sale',
-      icon: 'sale',
-      title: t('newSaleInvoiceTitle'),
-      desc: t('newSaleInvoiceDesc'),
-      tag: 'Alt+1',
-      accentColor: '#0284C7',
-    },
-    {
-      screen: 'stock',
-      icon: 'stock',
-      title: t('inventoryIntakeTitle'),
-      desc: t('inventoryIntakeDesc'),
-      tag: 'Alt+2',
-      accentColor: '#16A34A',
-    },
-    {
-      screen: 'payments',
-      icon: 'wallet',
-      title: t('creditCollectionsTitle'),
-      desc: t('creditCollectionsDesc'),
-      tag: 'Alt+3',
-      accentColor: '#D97706',
-    },
-    {
-      screen: 'reports',
-      icon: 'chart',
-      title: t('financialReportsTitle'),
-      desc: t('financialReportsDesc'),
-      tag: 'Alt+4',
-      accentColor: '#7C3AED',
-    },
-  ];
-
   const formattedDate = (summary.date ? new Date(`${summary.date}T12:00:00`) : new Date()).toLocaleDateString(
     isTa ? 'ta-LK' : 'en-GB',
     {
@@ -198,7 +157,7 @@ export function Home({
   );
 
   return (
-    <div className="pro-dashboard inside-scroll">
+    <div className="pro-dashboard">
       {/* 1. Header Bar */}
       <div className="pro-header">
         <div>
@@ -238,7 +197,11 @@ export function Home({
       </div>
 
       {/* 2. Top 4 Executive KPI Cards */}
-      <div className="pro-kpi-grid">
+      <div
+        className="pro-kpi-grid"
+        data-tour="dashboard-kpis"
+        onClick={() => emitTrainingEvent('dashboard:reviewed')}
+      >
         {/* KPI 1: Gross Sales */}
         <div className="pro-kpi-card">
           <div className="pro-kpi-top">
@@ -319,115 +282,16 @@ export function Home({
         </div>
       </div>
 
-      {/* 3. Main Dashboard Body (65% / 35%) */}
+      {/* 3. Main Dashboard Body (Non-scrollable 2-column Bento Grid) */}
       <div className="pro-body-grid">
-        {/* Left Column: Core Workflows */}
+        {/* Left Column: 19L Can Circulation + Today's Recent Invoices */}
         <div className="pro-col-main">
-          <div className="pro-card">
-            <div className="pro-card-header">
-              <div>
-                <h2 className="pro-card-title">
-                  {t('operationsHub')}
-                </h2>
-                <p className="pro-card-subtitle">
-                  {t('operationsSub')}
-                </p>
-              </div>
-            </div>
-
-            <div className="pro-actions-list">
-              {quickActions.map((act) => (
-                <div
-                  key={act.screen}
-                  className="pro-action-row"
-                  onClick={() => setScreen(act.screen)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => e.key === 'Enter' && setScreen(act.screen)}
-                >
-                  <div
-                    className="pro-action-avatar"
-                    style={{ backgroundColor: `${act.accentColor}15`, color: act.accentColor }}
-                  >
-                    <Icon name={act.icon} size={20} />
-                  </div>
-
-                  <div className="pro-action-info">
-                    <div className="pro-action-title-row">
-                      <b className="pro-action-title">{act.title}</b>
-                      <span className="pro-shortcut-pill">{act.tag}</span>
-                    </div>
-                    <p className="pro-action-desc">{act.desc}</p>
-                  </div>
-
-                  <div className="pro-action-arrow">
-                    <span style={{ fontSize: 16, fontWeight: 700 }}>→</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Today's Recent Invoices */}
-          <div className="pro-card">
-            <div className="pro-card-header">
-              <div>
-                <h2 className="pro-card-title">{t('recentBillsToday')}</h2>
-                <p className="pro-card-subtitle">{t('recentBillsSub')}</p>
-              </div>
-              <button
-                type="button"
-                className="pro-link-btn"
-                onClick={() => setScreen('reports')}
-              >
-                {t('viewAll')} →
-              </button>
-            </div>
-
-            {recentBills.length === 0 ? (
-              <div style={{ padding: '14px 12px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                {t('noRecentBills')}
-              </div>
-            ) : (
-              <div className="pro-stock-alert-list">
-                {recentBills.map((b) => (
-                  <div
-                    key={b.id || b.invoice_number}
-                    className="pro-stock-alert-item"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setScreen('reports')}
-                  >
-                    <div className="pro-stock-alert-info">
-                      <b className="pro-stock-name">{b.invoice_number}</b>
-                      <span className="pro-stock-sku">{b.customer_name}</span>
-                    </div>
-                    <div className="pro-stock-alert-actions">
-                      <b className="tabular-nums" style={{ fontSize: 13.5, color: '#0F172A' }}>
-                        {formatMoney(Number(b.total || 0))}
-                      </b>
-                      <span className={`pro-stock-pill ${b.due > 0 ? 'warning' : ''}`} style={b.due > 0 ? undefined : { background: '#DCFCE7', color: '#166534' }}>
-                        {b.due > 0 ? `${t('dueLabel')}: ${formatMoney(b.due)}` : t('paidBadge')}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column: Inventory Health & 19L Containers */}
-        <div className="pro-col-side">
           {/* 19L Container Tracking Card */}
           <div className="pro-card">
             <div className="pro-card-header">
               <div>
-                <h2 className="pro-card-title">
-                  {t('canCirculation')}
-                </h2>
-                <p className="pro-card-subtitle">
-                  {t('canCirculationSub')}
-                </p>
+                <h2 className="pro-card-title">{t('canCirculation')}</h2>
+                <p className="pro-card-subtitle">{t('canCirculationSub')}</p>
               </div>
               <button
                 type="button"
@@ -478,16 +342,67 @@ export function Home({
             </div>
           </div>
 
-          {/* Low Stock Alerts Card */}
-          <div className="pro-card">
+          {/* Today's Recent Invoices */}
+          <div className="pro-card pro-card-fit">
             <div className="pro-card-header">
               <div>
-                <h2 className="pro-card-title">
-                  {t('stockAlerts')}
-                </h2>
-                <p className="pro-card-subtitle">
-                  {t('stockAlertsSub')}
-                </p>
+                <h2 className="pro-card-title">{t('recentBillsToday')}</h2>
+                <p className="pro-card-subtitle">{t('recentBillsSub')}</p>
+              </div>
+              <button
+                type="button"
+                className="pro-link-btn"
+                onClick={() => setScreen('reports')}
+              >
+                {t('viewAll')} →
+              </button>
+            </div>
+
+            <div className="pro-card-scroll">
+              {recentBills.length === 0 ? (
+                <div style={{ padding: '14px 12px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                  {t('noRecentBills')}
+                </div>
+              ) : (
+                <div className="pro-stock-alert-list">
+                  {recentBills.map((b) => (
+                    <div
+                      key={b.id || b.invoice_number}
+                      className="pro-stock-alert-item"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setScreen('reports')}
+                    >
+                      <div className="pro-stock-alert-info">
+                        <b className="pro-stock-name">{b.invoice_number}</b>
+                        <span className="pro-stock-sku">{b.customer_name}</span>
+                      </div>
+                      <div className="pro-stock-alert-actions">
+                        <b className="tabular-nums" style={{ fontSize: 13.5, color: '#0F172A' }}>
+                          {formatMoney(Number(b.total || 0))}
+                        </b>
+                        <span
+                          className={`pro-stock-pill ${b.due > 0 ? 'warning' : ''}`}
+                          style={b.due > 0 ? undefined : { background: '#DCFCE7', color: '#166534' }}
+                        >
+                          {b.due > 0 ? `${t('dueLabel')}: ${formatMoney(b.due)}` : t('paidBadge')}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Low Stock Alerts + Setup Requests + Priority Collections */}
+        <div className="pro-col-side">
+          {/* Low Stock Alerts Card */}
+          <div className="pro-card pro-card-fit">
+            <div className="pro-card-header">
+              <div>
+                <h2 className="pro-card-title">{t('stockAlerts')}</h2>
+                <p className="pro-card-subtitle">{t('stockAlertsSub')}</p>
               </div>
               <button
                 type="button"
@@ -498,65 +413,67 @@ export function Home({
               </button>
             </div>
 
-            {loadingStock ? (
-              <div style={{ display: 'grid', gap: 8, padding: '4px 0' }} aria-label={t('loadingInventory')}>
-                <div className="wbm-skeleton-row" />
-                <div className="wbm-skeleton-row" />
-              </div>
-            ) : stockError ? (
-              <div style={{ padding: '16px', color: '#DC2626', fontSize: 13 }}>
-                {t('unableLoadInventory')}
-              </div>
-            ) : lowStockItems.length > 0 ? (
-              <div className="pro-stock-alert-list">
-                {lowStockItems.slice(0, 5).map((item) => {
-                  const isZero = (item.stock ?? 0) === 0;
-                  return (
-                    <div key={item.type_id} className="pro-stock-alert-item">
-                      <div className="pro-stock-alert-info">
-                        <b className="pro-stock-name">
-                          {isTa && item.ta ? item.ta : item.name}
-                        </b>
-                        <span className="pro-stock-sku">
-                          {item.unit} • {t('threshold')}: {item.low_stock_limit ?? 10}
-                        </span>
-                      </div>
-
-                      <div className="pro-stock-alert-actions">
-                        <span className={`pro-stock-pill ${isZero ? 'danger' : 'warning'}`}>
-                          {isZero ? t('outOfStock') : `${item.stock} ${t('left')}`}
-                        </span>
-                        <button
-                          type="button"
-                          className="pro-btn-restock"
-                          onClick={() => openStockForProduct(item.type_id)}
-                          title={t('restock')}
-                        >
-                          {t('restock')}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="pro-stock-healthy-state">
-                <span className="pro-healthy-check">✓</span>
-                <div>
-                  <b style={{ color: '#166534', fontSize: 13.5, display: 'block' }}>
-                    {t('allHealthy')}
-                  </b>
-                  <small style={{ color: '#15803D', fontSize: 12 }}>
-                    {t('allHealthySub')}
-                  </small>
+            <div className="pro-card-scroll">
+              {loadingStock ? (
+                <div style={{ display: 'grid', gap: 8, padding: '4px 0' }} aria-label={t('loadingInventory')}>
+                  <div className="wbm-skeleton-row" />
+                  <div className="wbm-skeleton-row" />
                 </div>
-              </div>
-            )}
+              ) : stockError ? (
+                <div style={{ padding: '16px', color: '#DC2626', fontSize: 13 }}>
+                  {t('unableLoadInventory')}
+                </div>
+              ) : lowStockItems.length > 0 ? (
+                <div className="pro-stock-alert-list">
+                  {lowStockItems.slice(0, 5).map((item) => {
+                    const isZero = (item.stock ?? 0) === 0;
+                    return (
+                      <div key={item.type_id} className="pro-stock-alert-item">
+                        <div className="pro-stock-alert-info">
+                          <b className="pro-stock-name">
+                            {isTa && item.ta ? item.ta : item.name}
+                          </b>
+                          <span className="pro-stock-sku">
+                            {item.unit} • {t('threshold')}: {item.low_stock_limit ?? 10}
+                          </span>
+                        </div>
+
+                        <div className="pro-stock-alert-actions">
+                          <span className={`pro-stock-pill ${isZero ? 'danger' : 'warning'}`}>
+                            {isZero ? t('outOfStock') : `${item.stock} ${t('left')}`}
+                          </span>
+                          <button
+                            type="button"
+                            className="pro-btn-restock"
+                            onClick={() => openStockForProduct(item.type_id)}
+                            title={t('restock')}
+                          >
+                            {t('restock')}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="pro-stock-healthy-state">
+                  <span className="pro-healthy-check">✓</span>
+                  <div>
+                    <b style={{ color: '#166534', fontSize: 13.5, display: 'block' }}>
+                      {t('allHealthy')}
+                    </b>
+                    <small style={{ color: '#15803D', fontSize: 12 }}>
+                      {t('allHealthySub')}
+                    </small>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Pending Staff Setup Requests (Manager / Owner) */}
           {isManagerOrOwner && setupRequests.length > 0 && (
-            <div className="pro-card" style={{ borderLeft: '4px solid #0284C7' }}>
+            <div className="pro-card" style={{ borderLeft: '4px solid #0284C7', flexShrink: 0 }}>
               <div className="pro-card-header">
                 <div>
                   <h2 className="pro-card-title">
@@ -575,7 +492,7 @@ export function Home({
                 </button>
               </div>
               <div className="pro-stock-alert-list">
-                {setupRequests.slice(0, 4).map((req) => (
+                {setupRequests.slice(0, 2).map((req) => (
                   <div key={req.id} className="pro-stock-alert-item">
                     <div className="pro-stock-alert-info">
                       <b className="pro-stock-name">{req.product_name}</b>
@@ -597,7 +514,7 @@ export function Home({
           )}
 
           {/* Priority Collections & Held Cans */}
-          <div className="pro-card">
+          <div className="pro-card pro-card-fit">
             <div className="pro-card-header">
               <div>
                 <h2 className="pro-card-title">{t('priorityAccounts')}</h2>
@@ -612,40 +529,42 @@ export function Home({
               </button>
             </div>
 
-            {priorityCustomers.length === 0 ? (
-              <div style={{ padding: '12px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                {t('noOverdueBalances')}
-              </div>
-            ) : (
-              <div className="pro-stock-alert-list">
-                {priorityCustomers.map((c) => (
-                  <div key={c.id} className="pro-stock-alert-item">
-                    <div className="pro-stock-alert-info">
-                      <b className="pro-stock-name">
-                        {isTa && c.name_ta ? c.name_ta : c.name}
-                      </b>
-                      <span className="pro-stock-sku">
-                        {c.cans > 0 ? `${c.cans} ${t('cansLabel')}` : c.phone || '—'}
-                      </span>
-                    </div>
-                    <div className="pro-stock-alert-actions">
-                      {c.balance > 0 && (
-                        <span className="pro-stock-pill warning">
-                          {formatMoney(c.balance)}
+            <div className="pro-card-scroll">
+              {priorityCustomers.length === 0 ? (
+                <div style={{ padding: '12px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                  {t('noOverdueBalances')}
+                </div>
+              ) : (
+                <div className="pro-stock-alert-list">
+                  {priorityCustomers.map((c) => (
+                    <div key={c.id} className="pro-stock-alert-item">
+                      <div className="pro-stock-alert-info">
+                        <b className="pro-stock-name">
+                          {isTa && c.name_ta ? c.name_ta : c.name}
+                        </b>
+                        <span className="pro-stock-sku">
+                          {c.cans > 0 ? `${c.cans} ${t('cansLabel')}` : c.phone || '—'}
                         </span>
-                      )}
-                      <button
-                        type="button"
-                        className="pro-btn-restock"
-                        onClick={() => setScreen('payments')}
-                      >
-                        {t('collectNow')}
-                      </button>
+                      </div>
+                      <div className="pro-stock-alert-actions">
+                        {c.balance > 0 && (
+                          <span className="pro-stock-pill warning">
+                            {formatMoney(c.balance)}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="pro-btn-restock"
+                          onClick={() => setScreen('payments')}
+                        >
+                          {t('collectNow')}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
