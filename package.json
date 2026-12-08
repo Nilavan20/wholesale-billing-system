@@ -27,7 +27,17 @@
       "dist/**/*",
       "dist-server/**/*",
       "electron/main.cjs",
-      "package.json"
+      "package.json",
+      "!node_modules/@fontsource*/**/*",
+      "!node_modules/@google/**/*",
+      "!node_modules/@tailwindcss/**/*",
+      "!node_modules/@vitejs/**/*",
+      "!node_modules/jspdf/**/*",
+      "!node_modules/lucide-react/**/*",
+      "!node_modules/motion/**/*",
+      "!node_modules/react/**/*",
+      "!node_modules/react-dom/**/*",
+      "!node_modules/vite/**/*"
     ],
     "win": {
       "target": [
