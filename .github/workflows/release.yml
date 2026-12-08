@@ -47,11 +47,11 @@ jobs:
       - name: Run backend verification gates
         run: npx tsx scripts/verify-all-gates.ts
 
-      - name: Run updater, security & migration tests
-        run: npm run test:updater
-
       - name: Build frontend and embedded server
         run: npm run build:desktop
+
+      - name: Run updater, security & migration tests
+        run: npm run test:updater
 
       - name: Package NSIS installer locally (before signing & publishing)
         shell: pwsh
