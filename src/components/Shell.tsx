@@ -194,7 +194,7 @@ export function Shell({
             <span>{serverOnline ? t('localDbOnline') : t('localDbOffline')}</span>
           </div>
           <div className="wbm-app-version">
-            {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர் v1.0.1' : 'Water Business Manager v1.0.1'}
+            {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர் v1.0.2' : 'Water Business Manager v1.0.2'}
           </div>
         </div>
       </aside>
