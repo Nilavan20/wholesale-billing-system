@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { initDatabase } from './src/server/db.ts';
 import { startBackupScheduler } from './src/server/backup.ts';
 import { createApiRouter } from './src/server/routes.ts';
+import { attachBackendSessionCookie, validateBackendSecurityConfig } from './src/server/backendAuth.ts';
 import { createAliveHandler } from './src/server/exitOnClose.ts';
 
 async function startServer(): Promise<void> {
@@ -15,6 +16,7 @@ async function startServer(): Promise<void> {
     throw new Error('Missing frontend build. Run npm run build before starting in production mode.');
   }
 
+  validateBackendSecurityConfig();
   initDatabase();
   startBackupScheduler();
 
@@ -37,6 +39,8 @@ async function startServer(): Promise<void> {
   );
 
   app.use('/api', createApiRouter());
+
+  app.use(attachBackendSessionCookie);
 
   if (isProd) {
     app.use(express.static(distDir));

@@ -55,6 +55,8 @@
     max-height: 100vh;
     overflow: hidden;
     background: #F8FAFC;
+    font-size: 15px;
+    line-height: 1.5;
   }
   button {
     cursor: pointer;
@@ -823,9 +825,9 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  max-width: 1400px;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
 }
 
 .pro-header {
@@ -950,9 +952,9 @@
 }
 
 .pro-kpi-label {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: #64748B;
   text-transform: uppercase;
 }
@@ -971,7 +973,7 @@
 .pro-kpi-icon.amber { background-color: #FEF3C7; color: #D97706; }
 
 .pro-kpi-val {
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 800;
   color: #0F172A;
   letter-spacing: -0.02em;
@@ -984,7 +986,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: #64748B;
   font-weight: 600;
 }
@@ -1316,13 +1318,13 @@
   padding-bottom: 0;
 }
 .app-header {
-  height: 56px;
-  min-height: 56px;
-  max-height: 56px;
+  height: 62px;
+  min-height: 62px;
+  max-height: 62px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 252, 0.98);
   backdrop-filter: blur(12px);
@@ -1353,7 +1355,7 @@
   border-radius: 10px;
 }
 .logo.compact strong {
-  font-size: 15px;
+  font-size: 16.5px;
   white-space: nowrap;
 }
 .nav-controls {
@@ -1370,14 +1372,14 @@
 .nav-ctrl-btn {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 9px;
-  height: 30px;
+  gap: 5px;
+  padding: 5px 11px;
+  height: 34px;
   border-radius: 7px;
   border: none;
   background: transparent;
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   transition: all 0.15s ease;
   cursor: pointer;
@@ -1409,14 +1411,14 @@
 .nav-tab-pill {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  height: 32px;
+  gap: 6px;
+  padding: 6px 12px;
+  height: 36px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 800;
   white-space: nowrap;
   transition: all 0.15s ease;
@@ -1484,9 +1486,9 @@
   flex: 1;
   min-height: 0;
   width: 100%;
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 10px 18px;
+  max-width: none;
+  margin: 0;
+  padding: 12px 20px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1784,12 +1786,13 @@
   margin-bottom: 10px;
 }
 .page-title h1 {
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 900;
   margin-top: 2px;
+  line-height: 1.2;
 }
 .page-title .eyebrow {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 800;
 }
 .stepper {
@@ -1848,8 +1851,9 @@
   box-shadow: 0 10px 35px rgba(30, 37, 54, 0.05);
 }
 .workflow-card.narrow {
-  max-width: 760px;
-  margin: auto;
+  max-width: 100%;
+  width: 100%;
+  margin: 0;
 }
 .big-search {
   min-height: 68px;
@@ -2006,8 +2010,8 @@
 }
 .product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 12px;
 }
 .product-card {
   overflow: hidden;
@@ -2058,7 +2062,7 @@
 }
 .product-card b {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 900;
   white-space: nowrap;
   overflow: hidden;
@@ -2068,13 +2072,13 @@
 .product-card strong {
   margin-top: 2px;
   color: var(--blue);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 900;
 }
 .product-card small {
   color: var(--muted);
   font-weight: 800;
-  font-size: 11px;
+  font-size: 12.5px;
 }
 .quantity-control {
   min-height: 40px;
@@ -2377,10 +2381,12 @@
   height: 100%;
   max-height: 100%;
   min-width: 0;
+  overflow-y: auto;
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 12px;
   padding: 18px;
   margin: 0;
   border-radius: 20px;
@@ -4271,10 +4277,10 @@
 }
 .box-label {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
   color: #334155;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 .prices-input-grid {
   display: grid;
@@ -4288,11 +4294,11 @@
    ============================================================ */
 .product-card .product-title {
   display: block;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 800;
   color: #1e293b;
   margin: 4px 0 2px;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 .product-price-tag {
   display: block;
@@ -5633,4 +5639,28 @@ input[type="number"] {
 }
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+
+/* Global readability & desktop-friendly typography across all pages */
+.page-content .workflow-card h3 {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.page-content table:not(.receipt-items-table):not(.a4-table) th {
+  font-size: 13px;
+  padding: 11px 12px;
+}
+.page-content table:not(.receipt-items-table):not(.a4-table) td {
+  font-size: 14px;
+  padding: 11px 12px;
+}
+.page-content input:not([type="checkbox"]):not([type="radio"]),
+.page-content select,
+.page-content textarea {
+  font-size: 14.5px;
+}
+.page-content .large-cash-box input {
+  font-size: 20px;
 }

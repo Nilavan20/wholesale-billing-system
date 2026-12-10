@@ -24,6 +24,11 @@ import {
   writeAuditLog,
 } from './db.ts';
 import { listBackups, runBackup } from './backup.ts';
+import {
+  registerBackendAuthRoutes,
+  requireBackendAccess,
+  validateBackendSecurityConfig,
+} from './backendAuth.ts';
 import { getColomboBusinessDate, getColomboTimestamp } from '../shared/colomboTime.ts';
 import { isForbiddenBinding, STARTER_SLOTS } from '../shared/starterCatalog.ts';
 import type { InvoiceSnapshot, StaffRole, StarterSlotKey } from '../shared/types.ts';
@@ -439,7 +444,11 @@ function computeColomboDateRange(
 }
 
 export function createApiRouter(): express.Router {
+  validateBackendSecurityConfig();
   const router = express.Router();
+
+  registerBackendAuthRoutes(router);
+  router.use(requireBackendAccess);
 
   // =========================================================================
   // 1. AUTHENTICATION, FIRST-RUN OWNER SETUP & DISPOSABLE TRIAL SCENARIO

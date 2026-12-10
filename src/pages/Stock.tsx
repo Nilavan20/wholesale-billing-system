@@ -1584,32 +1584,81 @@ export function Stock({
                   <div
                     className="receive-form-panel"
                     style={{
-                      marginTop: 14,
+                      marginTop: 4,
                       background: '#FFFFFF',
                       border: '1px solid #E2E8F0',
                       borderRadius: 14,
                       padding: 16,
                       minWidth: 0,
+                      display: 'grid',
+                      gap: 12,
                     }}
                   >
-                    <div className="form-group">
-                      <label className="box-label" style={{ fontWeight: 700 }}>
-                        {lang === 'ta' ? 'சேர்க்க வேண்டிய எண்ணிக்கை:' : 'Add Stock Quantity (Count):'}
-                      </label>
-                      <div className="large-cash-box">
-                        <span className="cash-box-prefix">#</span>
-                        <input
-                          type="number"
-                          min="1"
-                          data-tour="stock-qty"
-                          value={qty}
-                          onChange={(e) => setQty(e.target.value)}
-                          placeholder="0"
-                        />
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+                        gap: 12,
+                        alignItems: 'start',
+                      }}
+                    >
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label className="box-label" style={{ fontWeight: 700 }}>
+                          {lang === 'ta' ? 'சேர்க்க வேண்டிய எண்ணிக்கை:' : 'Add Stock Quantity:'}
+                        </label>
+                        <div className="large-cash-box">
+                          <span className="cash-box-prefix">#</span>
+                          <input
+                            type="number"
+                            min="1"
+                            data-tour="stock-qty"
+                            value={qty}
+                            onChange={(e) => setQty(e.target.value)}
+                            placeholder="0"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label
+                          className="box-label"
+                          style={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', gap: 6 }}
+                        >
+                          <span>
+                            {lang === 'ta' ? 'தொகுதி அடக்க விலை:' : 'Batch Buying Cost:'}
+                          </span>
+                          <span style={{ color: '#64748b', fontSize: 11, whiteSpace: 'nowrap' }}>
+                            {selectedProduct.buying_price !== null &&
+                            selectedProduct.buying_price !== undefined
+                              ? `Default: ${formatMoney(selectedProduct.buying_price)}`
+                              : 'No default'}
+                          </span>
+                        </label>
+                        <div className="large-cash-box">
+                          <span className="cash-box-prefix">Rs.</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={batchBuyingPrice}
+                            onChange={(e) => setBatchBuyingPrice(e.target.value)}
+                            placeholder={
+                              selectedProduct.buying_price !== null
+                                ? String(selectedProduct.buying_price)
+                                : 'Required'
+                            }
+                          />
+                        </div>
                       </div>
                     </div>
 
-                    <div className="form-group" style={{ marginTop: 12 }}>
+                    <small style={{ color: '#64748b', fontSize: 11, marginTop: -6 }}>
+                      {lang === 'ta'
+                        ? 'இந்தத் தொகுதியின் கொள்முதல் விலை பொருளின் அடிப்படை விலையை மாற்றாது.'
+                        : "Batch cost applies to this batch only and does not change the product's default cost."}
+                    </small>
+
+                    <div className="form-group" style={{ margin: 0 }}>
                       <label
                         className="box-label"
                         style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}
@@ -1655,43 +1704,6 @@ export function Stock({
                           {lang === 'ta' ? 'விலை மாற்று' : 'Update Price'}
                         </button>
                       </div>
-                    </div>
-
-                    <div className="form-group" style={{ marginTop: 12 }}>
-                      <label
-                        className="box-label"
-                        style={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}
-                      >
-                        <span>
-                          {lang === 'ta' ? 'இந்த வரவிற்கான அடக்க விலை (Rs.):' : 'This Batch Buying Cost (Rs.):'}
-                        </span>
-                        <span style={{ color: '#64748b', fontSize: 11 }}>
-                          {selectedProduct.buying_price !== null &&
-                          selectedProduct.buying_price !== undefined
-                            ? `Default: ${formatMoney(selectedProduct.buying_price)}`
-                            : 'No default set'}
-                        </span>
-                      </label>
-                      <div className="large-cash-box">
-                        <span className="cash-box-prefix">Rs.</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.5"
-                          value={batchBuyingPrice}
-                          onChange={(e) => setBatchBuyingPrice(e.target.value)}
-                          placeholder={
-                            selectedProduct.buying_price !== null
-                              ? String(selectedProduct.buying_price)
-                              : 'Required'
-                          }
-                        />
-                      </div>
-                      <small style={{ color: '#64748b', fontSize: 11, display: 'block', marginTop: 4 }}>
-                        {lang === 'ta'
-                          ? 'இந்தத் தொகுதியின் கொள்முதல் விலை பொருளின் அடிப்படை விலையை மாற்றாது.'
-                          : "Overriding cost here applies to this batch only and does not change the product's default cost."}
-                      </small>
                     </div>
 
                     <button

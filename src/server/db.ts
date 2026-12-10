@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import Database from 'better-sqlite3-multiple-ciphers';
 import { getColomboBusinessDate, getColomboTimestamp } from '../shared/colomboTime.ts';
 import type {
   AuditLogEntry,
@@ -24,11 +24,64 @@ const DB_FILE = process.env.DB_PATH
 
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
-export const db = new DatabaseSync(DB_FILE);
+function isLegacyUnencryptedSqlite(filePath: string): boolean {
+  if (!fs.existsSync(filePath)) return false;
+  const stat = fs.statSync(filePath);
+  if (stat.size < 16) return false;
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(16);
+    fs.readSync(fd, buf, 0, 16, 0);
+    return buf.toString('utf8').startsWith('SQLite format 3');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA busy_timeout = 5000;');
+function openEncryptedDatabase(filePath: string): Database.Database {
+  const dbPassword = (process.env.DB_PASSWORD ?? '').trim();
+  const backendPassword = (process.env.BACKEND_PASSWORD ?? '').trim();
+
+  if (!dbPassword) {
+    throw new Error('DB_PASSWORD is required in .env to open the encrypted database.');
+  }
+  if (backendPassword && dbPassword === backendPassword) {
+    throw new Error('DB_PASSWORD and BACKEND_PASSWORD must be separate, different passwords.');
+  }
+
+  const escapedKey = dbPassword.replace(/'/g, "''");
+  const legacyPlain = isLegacyUnencryptedSqlite(filePath);
+
+  if (legacyPlain) {
+    const legacyConn = new Database(filePath);
+    try {
+      legacyConn.pragma('wal_checkpoint(TRUNCATE)');
+      legacyConn.pragma('journal_mode = DELETE');
+      legacyConn.pragma("cipher='sqlcipher'");
+      legacyConn.pragma(`rekey='${escapedKey}'`);
+      console.log(`[db] Encrypted existing database with DB_PASSWORD: ${filePath}`);
+    } finally {
+      legacyConn.close();
+    }
+  }
+
+  const conn = new Database(filePath);
+  conn.pragma("cipher='sqlcipher'");
+  conn.pragma(`key='${escapedKey}'`);
+  try {
+    conn.prepare('SELECT count(*) AS cnt FROM sqlite_master').get();
+  } catch {
+    conn.close();
+    throw new Error('Invalid DB_PASSWORD: could not decrypt the database file.');
+  }
+
+  conn.exec('PRAGMA journal_mode = WAL;');
+  conn.exec('PRAGMA foreign_keys = ON;');
+  conn.exec('PRAGMA busy_timeout = 5000;');
+  return conn;
+}
+
+export const db = openEncryptedDatabase(DB_FILE);
 
 export function initDatabase(): void {
   db.exec(`

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Clock, Database, Download, KeyRound, Lock, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../services/api';
 import type { Role, ShopDetailsConfig, StaffUser } from '../types';
@@ -560,74 +561,143 @@ export function SettingsPage({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gap: 16, maxWidth: 680 }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+          gap: 18,
+          width: '100%',
+          alignItems: 'stretch',
+        }}
+      >
         {/* 1. Change Own PIN */}
-        <form className="workflow-card" onSubmit={handleChangeOwnPin} style={{ display: 'grid', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>
-            🔐 {lang === 'ta' ? 'எனது PIN எண்ணை மாற்று' : 'Change My PIN'}
-          </h3>
-          <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
-            {lang === 'ta'
-              ? 'உள்நுழைவு மற்றும் திரைப் பூட்டைத் திறக்கப் பயன்படும் உங்கள் 4–8 இலக்க PIN எண்ணை மாற்றவும்.'
-              : 'Update your personal 4–8 digit PIN used for sign-in and unlocking the terminal.'}
-          </p>
+        <form
+          className="workflow-card"
+          onSubmit={handleChangeOwnPin}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 14,
+            margin: 0,
+            padding: 20,
+          }}
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: '#e0f2fe',
+                  color: '#0284c7',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <KeyRound size={19} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>
+                  {lang === 'ta' ? 'எனது PIN எண்ணை மாற்று' : 'Change My PIN'}
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748B' }}>
+                  {lang === 'ta'
+                    ? 'உள்நுழைவு மற்றும் திரைப் பூட்டைத் திறக்கப் பயன்படும் 4–8 இலக்க PIN.'
+                    : 'Update your personal 4–8 digit PIN for sign-in and screen unlock.'}
+                </p>
+              </div>
+            </div>
 
-          <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-            <span>{lang === 'ta' ? 'தற்போதைய PIN *' : 'Current PIN *'}</span>
-            <input
-              type="password"
-              inputMode="numeric"
-              value={currentPin}
-              onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
-              placeholder="••••"
-              style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
-            />
-          </label>
-
-          <div className="form-row-2">
-            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-              <span>{lang === 'ta' ? 'புதிய PIN (4–8 இலக்கங்கள்) *' : 'New PIN (4–8 digits) *'}</span>
+            <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
+              <span>{lang === 'ta' ? 'தற்போதைய PIN *' : 'Current PIN *'}</span>
               <input
                 type="password"
                 inputMode="numeric"
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                value={currentPin}
+                onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
                 placeholder="••••"
-                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
+                style={{ height: 42, padding: '0 12px', borderRadius: 10, border: '1px solid #cbd5e1' }}
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-              <span>{lang === 'ta' ? 'புதிய PIN உறுதிப்படுத்தல் *' : 'Confirm New PIN *'}</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                value={confirmPin}
-                onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                placeholder="••••"
-                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1' }}
-              />
-            </label>
+
+            <div className="form-row-2">
+              <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
+                <span>{lang === 'ta' ? 'புதிய PIN (4–8 இலக்கங்கள்) *' : 'New PIN (4–8 digits) *'}</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  placeholder="••••"
+                  style={{ height: 42, padding: '0 12px', borderRadius: 10, border: '1px solid #cbd5e1' }}
+                />
+              </label>
+              <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
+                <span>{lang === 'ta' ? 'புதிய PIN உறுதிப்படுத்தல் *' : 'Confirm New PIN *'}</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={confirmPin}
+                  onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  placeholder="••••"
+                  style={{ height: 42, padding: '0 12px', borderRadius: 10, border: '1px solid #cbd5e1' }}
+                />
+              </label>
+            </div>
           </div>
 
-          <button type="submit" className="primary-action" disabled={savingPin}>
+          <button type="submit" className="primary-action" disabled={savingPin} style={{ marginTop: 4 }}>
             <Icon name="check" size={18} />
             <span>{savingPin ? '...' : lang === 'ta' ? 'PIN மாற்றத்தைச் சேமி' : 'Update My PIN'}</span>
           </button>
         </form>
 
         {/* 2. Screen Lock & Inactivity Timeout */}
-        <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>
-            🔒 {lang === 'ta' ? 'தானியங்கி திரைப் பூட்டு' : 'Terminal Lock & Auto-Lock'}
-          </h3>
-          <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
-            {lang === 'ta'
-              ? 'செயலற்ற நேரத்திற்குப் பிறகு முனையம் தானாகப் பூட்டப்படும். எந்த நேரத்திலும் Ctrl+L அழுத்திப் பூட்டலாம்.'
-              : 'Automatically lock the terminal after inactivity to protect sales and ledgers. Press Ctrl+L anytime to lock immediately.'}
-          </p>
+        <div
+          className="workflow-card"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 14,
+            margin: 0,
+            padding: 20,
+          }}
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: '#f1f5f9',
+                  color: '#0f172a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Clock size={19} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>
+                  {lang === 'ta' ? 'தானியங்கி திரைப் பூட்டு' : 'Terminal Lock & Auto-Lock'}
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748B' }}>
+                  {lang === 'ta'
+                    ? 'செயலற்ற நேரத்திற்குப் பிறகு தானாகப் பூட்டப்படும். Ctrl+L அழுத்தி உடனே பூட்டலாம்.'
+                    : 'Auto-lock after inactivity to protect sales and ledgers. Press Ctrl+L anytime.'}
+                </p>
+              </div>
+            </div>
 
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700, flex: 1, minWidth: 220 }}>
+            <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
               <span>{lang === 'ta' ? 'தானியங்கி பூட்டு நேரம்' : 'Auto-Lock After Inactivity'}</span>
               <select
                 value={String(lockMinutes)}
@@ -640,7 +710,13 @@ export function SettingsPage({
                     'success',
                   );
                 }}
-                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
+                style={{
+                  height: 42,
+                  padding: '0 12px',
+                  borderRadius: 10,
+                  border: '1px solid #cbd5e1',
+                  background: '#fff',
+                }}
               >
                 <option value="1">{lang === 'ta' ? '1 நிமிடம்' : '1 minute'}</option>
                 <option value="5">{lang === 'ta' ? '5 நிமிடங்கள்' : '5 minutes'}</option>
@@ -650,113 +726,218 @@ export function SettingsPage({
                 <option value="0">{lang === 'ta' ? 'முடக்கப்பட்டது (கைமுறை பூட்டு மட்டும்)' : 'Disabled (Manual lock only)'}</option>
               </select>
             </label>
-
-            <button
-              type="button"
-              className="btn-modify-large"
-              style={{ marginTop: 20, background: '#0F172A' }}
-              onClick={onLockNow}
-            >
-              <Icon name="lock" size={16} />
-              <span>{lang === 'ta' ? 'இப்போது பூட்டு (Ctrl+L)' : 'Lock Terminal Now (Ctrl+L)'}</span>
-            </button>
           </div>
+
+          <button
+            type="button"
+            className="primary-action"
+            style={{ background: '#0F172A', marginTop: 4 }}
+            onClick={onLockNow}
+          >
+            <Lock size={17} />
+            <span>{lang === 'ta' ? 'இப்போது பூட்டு (Ctrl+L)' : 'Lock Terminal Now (Ctrl+L)'}</span>
+          </button>
         </div>
 
         {/* 3. Printer & Invoice Defaults */}
-        <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>
-            🖨️ {lang === 'ta' ? 'அச்சுப்பொறி & பில் அமைப்புகள்' : 'Printer & Invoice Defaults'}
-          </h3>
-          <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
-            {lang === 'ta'
-              ? 'புதிய பில்களை அச்சிடும் போது இயல்பாகப் பயன்படுத்தப்படும் காகித அளவு மற்றும் மொழியைத் தேர்ந்தெடுக்கவும்.'
-              : 'Choose the default receipt paper size and invoice language used when printing new bills.'}
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-              <span>{lang === 'ta' ? 'இயல்புநிலை காகித அளவு' : 'Default Receipt Format'}</span>
-              <select
-                value={defaultPrintFormat}
-                onChange={(e) => {
-                  const next = e.target.value === 'a4' ? 'a4' : 'thermal';
-                  setDefaultPrintFormat(next);
-                  try {
-                    localStorage.setItem('wb_print_format', next);
-                  } catch {
-                    // ignore
-                  }
-                  e.currentTarget.blur();
-                  showToast(lang === 'ta' ? 'அச்சு வடிவம் சேமிக்கப்பட்டது.' : 'Printer format saved.', 'success');
+        <div
+          className="workflow-card"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 14,
+            margin: 0,
+            padding: 20,
+          }}
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: '#ecfdf5',
+                  color: '#059669',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
                 }}
-                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
               >
-                <option value="thermal">{lang === 'ta' ? '80mm தெர்மல் ரசீது' : '80mm Thermal POS'}</option>
-                <option value="a4">{lang === 'ta' ? 'A4 முழுப் பில்' : 'A4 Full Invoice'}</option>
-              </select>
-            </label>
+                <Printer size={19} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>
+                  {lang === 'ta' ? 'அச்சுப்பொறி & பில் அமைப்புகள்' : 'Printer & Invoice Defaults'}
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748B' }}>
+                  {lang === 'ta'
+                    ? 'புதிய பில்களை அச்சிடும் போது பயன்படும் காகித அளவு மற்றும் மொழி.'
+                    : 'Default receipt paper size and invoice language for new bills.'}
+                </p>
+              </div>
+            </div>
 
-            <label style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
-              <span>{lang === 'ta' ? 'இயல்புநிலை பில் மொழி' : 'Default Invoice Language'}</span>
-              <select
-                value={defaultPrintLang}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const next: 'auto' | 'en' | 'ta' = val === 'en' || val === 'ta' ? val : 'auto';
-                  setDefaultPrintLang(next);
-                  try {
-                    if (next === 'auto') {
-                      localStorage.removeItem('wb_print_lang');
-                    } else {
-                      localStorage.setItem('wb_print_lang', next);
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
+              <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
+                <span>{lang === 'ta' ? 'இயல்புநிலை காகித அளவு' : 'Default Receipt Format'}</span>
+                <select
+                  value={defaultPrintFormat}
+                  onChange={(e) => {
+                    const next = e.target.value === 'a4' ? 'a4' : 'thermal';
+                    setDefaultPrintFormat(next);
+                    try {
+                      localStorage.setItem('wb_print_format', next);
+                    } catch {
+                      // ignore
                     }
-                  } catch {
-                    // ignore
-                  }
-                  e.currentTarget.blur();
-                  showToast(lang === 'ta' ? 'பில் மொழி சேமிக்கப்பட்டது.' : 'Invoice language saved.', 'success');
-                }}
-                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
-              >
-                <option value="auto">{lang === 'ta' ? 'ஆப் மொழியைப் பின்பற்று' : 'Follow App Language'}</option>
-                <option value="en">English</option>
-                <option value="ta">தமிழ் (Tamil)</option>
-              </select>
-            </label>
+                    e.currentTarget.blur();
+                    showToast(lang === 'ta' ? 'அச்சு வடிவம் சேமிக்கப்பட்டது.' : 'Printer format saved.', 'success');
+                  }}
+                  style={{
+                    height: 42,
+                    padding: '0 12px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                  }}
+                >
+                  <option value="thermal">{lang === 'ta' ? '80mm தெர்மல் ரசீது' : '80mm Thermal POS'}</option>
+                  <option value="a4">{lang === 'ta' ? 'A4 முழுப் பில்' : 'A4 Full Invoice'}</option>
+                </select>
+              </label>
+
+              <label style={{ display: 'grid', gap: 5, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
+                <span>{lang === 'ta' ? 'இயல்புநிலை பில் மொழி' : 'Default Invoice Language'}</span>
+                <select
+                  value={defaultPrintLang}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const next: 'auto' | 'en' | 'ta' = val === 'en' || val === 'ta' ? val : 'auto';
+                    setDefaultPrintLang(next);
+                    try {
+                      if (next === 'auto') {
+                        localStorage.removeItem('wb_print_lang');
+                      } else {
+                        localStorage.setItem('wb_print_lang', next);
+                      }
+                    } catch {
+                      // ignore
+                    }
+                    e.currentTarget.blur();
+                    showToast(lang === 'ta' ? 'பில் மொழி சேமிக்கப்பட்டது.' : 'Invoice language saved.', 'success');
+                  }}
+                  style={{
+                    height: 42,
+                    padding: '0 12px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                  }}
+                >
+                  <option value="auto">{lang === 'ta' ? 'ஆப் மொழியைப் பின்பற்று' : 'Follow App Language'}</option>
+                  <option value="en">English</option>
+                  <option value="ta">தமிழ் (Tamil)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              fontSize: 12.5,
+              color: '#475569',
+            }}
+          >
+            {lang === 'ta'
+              ? 'மாற்றங்கள் உடனடியாகச் சேமிக்கப்பட்டு அடுத்த பில் அச்சில் பயன்படுத்தப்படும்.'
+              : 'Changes are saved immediately and applied on the next invoice print.'}
           </div>
         </div>
 
         {/* 4. Owner Database Backup */}
         {role === 'owner' && (
-          <div className="workflow-card" style={{ display: 'grid', gap: 12 }}>
-            <h3 style={{ margin: 0 }}>
-              💾 {lang === 'ta' ? 'தரவுத்தள காப்புப் பிரதி (Backup)' : 'Database Backup'}
-            </h3>
-            <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
-              {lang === 'ta'
-                ? 'உங்கள் அனைத்து விற்பனை, சரக்கு மற்றும் வாடிக்கையாளர் கணக்குகளின் பாதுகாப்பான நகலைப் பதிவிறக்கவும். டெஸ்க்டாப் ஆப் தினசரி தானியங்கி நகலையும் data/backups/ கோப்புறையில் சேமிக்கிறது.'
-                : 'Download a safe snapshot of all sales, stock batches, and customer ledgers. The desktop app also saves automatic daily backups in data/backups/.'}
-            </p>
-            <div>
-              <button
-                type="button"
-                className="btn-modify-large"
-                style={{ background: '#0284C7' }}
-                disabled={downloadingBackup}
-                onClick={handleDownloadBackup}
+          <div
+            className="workflow-card"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 14,
+              margin: 0,
+              padding: 20,
+            }}
+          >
+            <div style={{ display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 10,
+                    background: '#eff6ff',
+                    color: '#2563eb',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Database size={19} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 16 }}>
+                    {lang === 'ta' ? 'தரவுத்தள காப்புப் பிரதி (Backup)' : 'Encrypted Database Backup'}
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 12.5, color: '#64748B' }}>
+                    {lang === 'ta'
+                      ? 'அனைத்து விற்பனை, சரக்கு மற்றும் வாடிக்கையாளர் கணக்குகளின் பாதுகாப்பான நகல்.'
+                      : 'Safe encrypted snapshot of all sales, stock batches, and customer ledgers.'}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  fontSize: 12.5,
+                  color: '#475569',
+                  lineHeight: 1.5,
+                }}
               >
-                <Icon name="check" size={16} />
-                <span>
-                  {downloadingBackup
-                    ? lang === 'ta'
-                      ? 'தயாராகிறது...'
-                      : 'Preparing backup...'
-                    : lang === 'ta'
-                      ? 'காப்புப் பிரதி பதிவிறக்கு (.db)'
-                      : 'Download Backup (.db)'}
-                </span>
-              </button>
+                {lang === 'ta'
+                  ? 'தினசரி இரவு 11:00 மணிக்கு backups/ கோப்புறையில் தானியங்கி காப்புப் பிரதியும் சேமிக்கப்படுகிறது.'
+                  : 'Automatic nightly encrypted backups are also saved in the backups/ folder at 11:00 PM.'}
+              </div>
             </div>
+
+            <button
+              type="button"
+              className="primary-action"
+              style={{ background: '#0284C7' }}
+              disabled={downloadingBackup}
+              onClick={handleDownloadBackup}
+            >
+              <Download size={17} />
+              <span>
+                {downloadingBackup
+                  ? lang === 'ta'
+                    ? 'தயாராகிறது...'
+                    : 'Preparing backup...'
+                  : lang === 'ta'
+                    ? 'காப்புப் பிரதி பதிவிறக்கு (.db)'
+                    : 'Download Encrypted Backup (.db)'}
+              </span>
+            </button>
           </div>
         )}
       </div>

@@ -12,9 +12,13 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 
+import Database from 'better-sqlite3-multiple-ciphers';
+
 // Never use a configured database or remove a caller-supplied path.
 const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-verification-'));
 process.env.DB_PATH = path.join(testDir, 'trial.sqlite');
+process.env.DB_PASSWORD = 'verify-db-password-123';
+process.env.BACKEND_PASSWORD = 'verify-backend-password-456';
 
 const { initDatabase, db } = await import('../src/server/db.ts');
 const { createApiRouter } = await import('../src/server/routes.ts');
@@ -31,14 +35,17 @@ await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 const addr = server.address() as { port: number };
 const baseUrl = `http://127.0.0.1:${addr.port}/api`;
 
+let backendToken = '';
+
 async function req(
   method: string,
   p: string,
-  opts: { token?: string; body?: unknown; opId?: string } = {},
+  opts: { token?: string; body?: unknown; opId?: string; skipBackendToken?: boolean } = {},
 ): Promise<{ status: number; json: any }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  if (backendToken && !opts.skipBackendToken) headers['X-Backend-Token'] = backendToken;
   if (opts.opId) headers['X-Operation-Id'] = opts.opId;
   const res = await fetch(`${baseUrl}${p}`, {
     method,
@@ -58,6 +65,34 @@ async function check(name: string, fn: () => Promise<void>) {
 
 try {
   console.log('Running Wholesale Billing System verification gates...\n');
+
+  await check('Security Gate A: Backend blocks unauthenticated API calls & DB file is encrypted', async () => {
+    const blocked = await req('GET', '/auth/status', { skipBackendToken: true });
+    assert.equal(blocked.status, 401);
+    assert.equal(blocked.json.code, 'backend_locked');
+
+    const wrongUnlock = await req('POST', '/backend/unlock', {
+      body: { password: process.env.DB_PASSWORD },
+      skipBackendToken: true,
+    });
+    assert.equal(wrongUnlock.status, 401);
+
+    const unlocked = await req('POST', '/backend/unlock', {
+      body: { password: process.env.BACKEND_PASSWORD },
+      skipBackendToken: true,
+    });
+    assert.equal(unlocked.status, 200);
+    assert.equal(unlocked.json.unlocked, true);
+    assert.ok(unlocked.json.backend_token);
+    backendToken = unlocked.json.backend_token;
+
+    const rawDb = new Database(process.env.DB_PATH!);
+    try {
+      assert.throws(() => rawDb.prepare('SELECT count(*) FROM sqlite_master').get());
+    } finally {
+      rawDb.close();
+    }
+  });
 
   // GATE 0: Fresh install status & Disposable Trial bootstrap
   await check('Fresh install reports initialized=false and zero default staff', async () => {
