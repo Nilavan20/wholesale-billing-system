@@ -4,13 +4,23 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { autoUpdater } = require('electron-updater');
 const { createUpdaterController } = require('./updater.cjs');
-const { migrateLegacyUserData, waitForServerReady } = require('./startup-helpers.cjs');
+const {
+  CANONICAL_APP_NAME,
+  CANONICAL_APP_ID,
+  inspectSqliteFileReadOnly,
+  migrateLegacyUserData,
+  waitForServerReady,
+} = require('./startup-helpers.cjs');
 
-// Ensure consistent userData directory (%APPDATA%\Water Business Manager) across all builds
-app.setName('Water Business Manager');
-if (process.env.WBM_USER_DATA_DIR) {
-  app.setPath('userData', process.env.WBM_USER_DATA_DIR);
+// Permanent canonical application identity (%APPDATA%\Water Business Manager)
+app.setName(CANONICAL_APP_NAME);
+if (typeof app.setAppUserModelId === 'function') {
+  app.setAppUserModelId(CANONICAL_APP_ID);
 }
+const canonicalUserDataDir = process.env.WBM_USER_DATA_DIR
+  ? path.resolve(process.env.WBM_USER_DATA_DIR)
+  : path.join(app.getPath('appData'), CANONICAL_APP_NAME);
+app.setPath('userData', canonicalUserDataDir);
 
 let mainWindow = null;
 let serverHandle = null;
@@ -50,10 +60,20 @@ async function createAppWindow() {
     throw new Error(`Missing desktop server bundle at ${serverModulePath}. Run npm run build:desktop first.`);
   }
 
-  if (app.isPackaged) {
+  if (app.isPackaged && !process.env.DB_PATH) {
     const userDataDir = app.getPath('userData');
-    const legacyUserDataDir = path.join(app.getPath('appData'), 'react-example');
-    migrateLegacyUserData({ userDataDir, legacyUserDataDir });
+    const appDataDir = app.getPath('appData');
+    const legacyUserDataDir = path.join(appDataDir, 'react-example');
+    const migResult = migrateLegacyUserData({ userDataDir, legacyUserDataDir, appDataDir });
+    if (migResult && migResult.migrated) {
+      logDiag('INFO', `Migrated legacy database from ${migResult.sourceDb} to ${migResult.destDb}`);
+    } else if (migResult && migResult.recoveryRequired) {
+      logDiag('ERROR', `Database recovery required (${migResult.reason}): ${migResult.error || ''}`);
+      throw new Error(
+        `Database startup halted to protect your business records (${migResult.reason}). ` +
+          `${migResult.error || ''} Backups are preserved in ${path.join(userDataDir, 'backups')}.`,
+      );
+    }
   }
 
   if (!process.env.DB_PATH) {
@@ -62,11 +82,11 @@ async function createAppWindow() {
       : path.join(rootDir, 'data', 'wholesale-billing.db');
   }
 
-  // Apply any Owner-staged SQLite restore atomically before node:sqlite opens the database
+  // Apply any Owner-staged SQLite restore atomically after verifying integrity
   const pendingRestorePath = `${process.env.DB_PATH}.pending-restore`;
   if (fs.existsSync(pendingRestorePath)) {
-    const stat = fs.statSync(pendingRestorePath);
-    if (stat.size > 0) {
+    const checkPending = inspectSqliteFileReadOnly(pendingRestorePath);
+    if (checkPending.valid) {
       const backupsDir = path.join(path.dirname(process.env.DB_PATH), 'backups');
       fs.mkdirSync(backupsDir, { recursive: true });
       if (fs.existsSync(process.env.DB_PATH)) {
@@ -80,7 +100,9 @@ async function createAppWindow() {
         }
       }
       fs.renameSync(pendingRestorePath, process.env.DB_PATH);
+      logDiag('INFO', `Applied verified pending database restore to ${process.env.DB_PATH}`);
     } else {
+      logDiag('ERROR', `Rejected corrupt pending restore file: ${checkPending.error || 'invalid'}`);
       fs.unlinkSync(pendingRestorePath);
     }
   }
@@ -89,6 +111,13 @@ async function createAppWindow() {
   serverHandle = await startDesktopServer(distDir, 3000);
   logDiag('INFO', `Embedded server listening at ${serverHandle.url} (packaged=${app.isPackaged})`);
   await waitForServerReady(serverHandle.url, 10000);
+  if (typeof serverHandle.verifyHealth === 'function') {
+    const health = serverHandle.verifyHealth();
+    logDiag('INFO', `Post-startup health check ok=${health.ok} schema=v${health.schemaVersion} integrity=${health.integrityOk}`);
+    if (!health.ok) {
+      throw new Error(`Database health check failed: ${health.error || 'Database integrity or schema check failed.'}`);
+    }
+  }
 
   if (isQuitting) {
     return;

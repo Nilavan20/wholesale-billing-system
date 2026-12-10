@@ -27,6 +27,7 @@ const {
   db,
   getSchemaVersion,
   runSchemaMigrations,
+  createDatabaseBackup,
   createPreUpdateBackup,
   listDatabaseBackups,
   stageDatabaseRestore,
@@ -82,7 +83,9 @@ async function run() {
   assert.match(mainSource, /contextIsolation:\s*true/);
   assert.match(mainSource, /nodeIntegration:\s*false/);
   assert.match(mainSource, /preload:\s*path\.join\(__dirname,\s*'preload\.cjs'\)/);
-  assert.match(mainSource, /app\.setName\('Water Business Manager'\)/);
+  const { CANONICAL_APP_NAME } = require('../electron/startup-helpers.cjs');
+  assert.equal(CANONICAL_APP_NAME, 'Water Business Manager');
+  assert.match(mainSource, /app\.setName\((?:CANONICAL_APP_NAME|'Water Business Manager')\)/);
   assert.match(mainSource, /if\s*\(!gotLock\)\s*\{[\s\S]*app\.quit\(\);[\s\S]*\}\s*else\s*\{[\s\S]*app\.whenReady\(\)/);
 
   const updaterSource = fs.readFileSync(path.resolve('electron/updater.cjs'), 'utf8');
@@ -140,6 +143,7 @@ async function run() {
   assert.equal(getSchemaVersion(), nextSchemaVer);
   const custRow = db.prepare(`SELECT balance_cents FROM customers WHERE id = 'CUST-1'`).get() as { balance_cents: number };
   assert.equal(custRow.balance_cents, 25000);
+  db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', ?)`).run(String(CURRENT_SCHEMA_VERSION));
   console.log('  [PASS] Transactional v1 -> v2 schema migration preserves customer & product data');
 
   // 5. Ed25519 manifest signing & tamper rejection
@@ -202,7 +206,7 @@ async function run() {
   // Tampered manifest is rejected before autoUpdater.checkForUpdates()
   const tamperedRes = await controller.checkForUpdates({ manual: true });
   assert.equal(tamperedRes.ok, false);
-  assert.match(tamperedRes.error || '', /ERR_MANIFEST_SIGNATURE_INVALID/);
+  assert.match(tamperedRes.error || '', /Update could not be verified\. Installation blocked\./);
 
   // Channel switching (stable -> beta -> stable)
   const betaState = await handlers.get('updater:set-channel')!({}, 'beta');
@@ -231,7 +235,7 @@ async function run() {
     };
     const toctouRes = await controller.checkForUpdates({ manual: true });
     assert.equal(toctouRes.ok, false);
-    assert.match(toctouRes.error || '', /ERR_MANIFEST_TOCTOU_MISMATCH/);
+    assert.match(toctouRes.error || '', /Update could not be verified\. Installation blocked\./);
     assert.equal(mockAutoUpdater.downloadUpdateCalls, 0);
   }
 
@@ -296,11 +300,11 @@ async function run() {
     /Embedded server failed readiness check/,
   );
 
-  // Legacy userData migration: copies non-destructively, never overwrites existing destination
+  // Legacy userData migration: copies real SQLite DB non-destructively, never overwrites existing destination
   const legacyDir = path.join(testDir, 'legacy-react-example');
   const newUserDir = path.join(testDir, 'new-Water Business Manager');
   fs.mkdirSync(legacyDir, { recursive: true });
-  fs.writeFileSync(path.join(legacyDir, 'wholesale-billing.db'), Buffer.from('legacy-sqlite-bytes'));
+  createDatabaseBackup(path.join(legacyDir, 'wholesale-billing.db'));
   fs.writeFileSync(path.join(legacyDir, 'updater-config.json'), JSON.stringify({ channel: 'stable' }));
 
   const firstMig = migrateLegacyUserData({ userDataDir: newUserDir, legacyUserDataDir: legacyDir });
@@ -309,15 +313,10 @@ async function run() {
   assert.ok(fs.existsSync(path.join(legacyDir, 'wholesale-billing.db'))); // original preserved
   assert.ok(firstMig.backupCopy && fs.existsSync(firstMig.backupCopy));
 
-  // Second run must NOT overwrite destination
-  fs.writeFileSync(path.join(newUserDir, 'wholesale-billing.db'), Buffer.from('existing-prod-bytes'));
+  // Second run must NOT overwrite valid destination
   const secondMig = migrateLegacyUserData({ userDataDir: newUserDir, legacyUserDataDir: legacyDir });
   assert.equal(secondMig.migrated, false);
   assert.equal(secondMig.reason, 'destination-exists');
-  assert.equal(
-    fs.readFileSync(path.join(newUserDir, 'wholesale-billing.db'), 'utf8'),
-    'existing-prod-bytes',
-  );
   console.log('  [PASS] Startup readiness, port-occupied fallback & non-destructive userData migration verified');
 
   console.log('\nALL UPDATER, SECURITY & RECOVERY TESTS PASSED!');

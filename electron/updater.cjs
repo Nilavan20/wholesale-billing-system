@@ -6,24 +6,68 @@ const { PUBLIC_KEY_PEM } = require('./updater-public-key.cjs');
 
 const GITHUB_OWNER = 'Nilavan20';
 const GITHUB_REPO = 'wholesale-billing-system';
+const APPROVED_UPDATE_HOSTS = new Set([
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+]);
+
+function sanitizeUrlForLog(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl));
+    return `${u.protocol}//${u.hostname}${u.pathname}`;
+  } catch {
+    return '[invalid-url]';
+  }
+}
+
+function assertApprovedUpdateUrl(rawUrl) {
+  const u = new URL(String(rawUrl));
+  if (u.protocol !== 'https:') {
+    throw new Error(`ERR_UNAPPROVED_UPDATE_HOST: Non-HTTPS update URL rejected (${u.protocol}).`);
+  }
+  if (!APPROVED_UPDATE_HOSTS.has(u.hostname.toLowerCase())) {
+    throw new Error(`ERR_UNAPPROVED_UPDATE_HOST: Unapproved update host rejected (${u.hostname}).`);
+  }
+  return u;
+}
 
 function formatUpdaterError(err) {
   const raw = err && err.message ? String(err.message) : String(err || 'Update check failed');
   const lower = raw.toLowerCase();
   if (
+    lower.includes('err_manifest_signature') ||
+    lower.includes('err_manifest_toctou') ||
+    lower.includes('err_unapproved_update_host')
+  ) {
+    return 'Update could not be verified. Installation blocked.';
+  }
+  if (lower.includes('enospc') || lower.includes('no space left')) {
+    return 'Update failed because there is not enough free disk space.';
+  }
+  if (lower.includes('401') || lower.includes('403') || lower.includes('unauthorized')) {
+    return 'Update server rejected access (authentication required).';
+  }
+  if (
+    lower.includes('err_connection_reset') ||
+    lower.includes('econnreset') ||
     lower.includes('err_internet_disconnected') ||
+    lower.includes('err_network_changed') ||
     lower.includes('enotfound') ||
     lower.includes('econnrefused') ||
     lower.includes('etimedout') ||
     lower.includes('eai_again') ||
+    lower.includes('aborted') ||
     lower.includes('network')
   ) {
-    return 'Unable to reach GitHub Releases. Working offline normally.';
+    return 'Update failed because the internet connection was interrupted. Working offline normally.';
   }
   if (lower.includes('404') || lower.includes('no published versions')) {
     return 'No published releases found yet on GitHub.';
   }
-  return raw;
+  return 'Update check failed. Please verify your internet connection and try again.';
 }
 
 function normalizeReleaseNotes(notes) {
@@ -45,16 +89,44 @@ function verifyEd25519Signature(manifestBuffer, signatureBase64, publicKeyPem) {
   return crypto.verify(null, manifestBuffer, publicKeyPem, sigBuf);
 }
 
-async function defaultFetchBuffer(url) {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Water-Business-Manager-Updater' },
-  });
-  if (!res.ok) {
-    const err = new Error(`HTTP ${res.status} fetching ${url}`);
-    err.status = res.status;
-    throw err;
+async function defaultFetchBuffer(url, logFn) {
+  assertApprovedUpdateUrl(url);
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Water-Business-Manager-Updater' },
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined,
+      });
+      let finalHost = '';
+      try {
+        if (res.url) finalHost = new URL(res.url).hostname;
+      } catch {
+        // ignore
+      }
+      if (finalHost && !APPROVED_UPDATE_HOSTS.has(finalHost.toLowerCase())) {
+        throw new Error(`ERR_UNAPPROVED_UPDATE_HOST: Redirected to unapproved host (${finalHost}).`);
+      }
+      if (typeof logFn === 'function') {
+        logFn('INFO', `fetch ${sanitizeUrlForLog(url)} -> status=${res.status} host=${finalHost || 'direct'}`);
+      }
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status} fetching ${sanitizeUrlForLog(url)}`);
+        err.status = res.status;
+        throw err;
+      }
+      return Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      lastErr = err;
+      if (err && (err.status === 404 || err.status === 401 || err.status === 403)) {
+        throw err;
+      }
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
   }
-  return Buffer.from(await res.arrayBuffer());
+  throw lastErr;
 }
 
 async function resolveManifestUrlsForChannel(channel, fetchImpl) {
@@ -131,6 +203,21 @@ function createUpdaterController({
 
   let currentChannel = loadSavedChannel(resolvedConfigPath);
   const manifestSigningEnabled = Boolean(publicKeyPem && publicKeyPem.trim());
+
+  function logUpdater(level, message) {
+    if (!resolvedConfigPath) return;
+    try {
+      const logsDir = path.join(path.dirname(resolvedConfigPath), 'logs');
+      fs.mkdirSync(logsDir, { recursive: true });
+      const logFile = path.join(logsDir, 'updater.log');
+      if (fs.existsSync(logFile) && fs.statSync(logFile).size > 262144) {
+        fs.writeFileSync(logFile, '', 'utf8');
+      }
+      fs.appendFileSync(logFile, `[${new Date().toISOString()}] [${level}] ${String(message)}\n`, 'utf8');
+    } catch {
+      // never fail update logic due to diagnostic logging
+    }
+  }
 
   let state = {
     status: 'idle',
@@ -252,19 +339,27 @@ function createUpdaterController({
 
   async function verifyRemoteManifestIfEnabled() {
     if (!manifestSigningEnabled) return null;
-    const { manifestUrl, sigUrl } = await resolveManifestUrlsForChannel(currentChannel, fetchBuffer);
+    logUpdater('INFO', `verifyRemoteManifestIfEnabled channel=${currentChannel}`);
+    const { manifestUrl, sigUrl } = await resolveManifestUrlsForChannel(currentChannel, (u) =>
+      fetchBuffer(u, logUpdater),
+    );
     if (!sigUrl) {
       throw new Error('ERR_MANIFEST_SIGNATURE_MISSING: Update manifest signature (.sig) not found.');
     }
     const [manifestBytes, sigBytes] = await Promise.all([
-      fetchBuffer(manifestUrl),
-      fetchBuffer(sigUrl),
+      fetchBuffer(manifestUrl, logUpdater),
+      fetchBuffer(sigUrl, logUpdater),
     ]);
     const valid = verifyEd25519Signature(manifestBytes, sigBytes.toString('utf8'), publicKeyPem);
+    logUpdater('INFO', `signature verification result=${valid}`);
     if (!valid) {
       throw new Error('ERR_MANIFEST_SIGNATURE_INVALID: Update manifest Ed25519 signature verification failed.');
     }
-    return yaml.load(manifestBytes.toString('utf8'));
+    const parsed = yaml.load(manifestBytes.toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || !parsed.version || !parsed.path) {
+      throw new Error('ERR_MANIFEST_SIGNATURE_INVALID: Parsed manifest is missing required fields.');
+    }
+    return parsed;
   }
 
   function assertUpdateInfoMatchesSignedManifest(updateInfo, signedManifest) {
@@ -339,6 +434,7 @@ function createUpdaterController({
       }
       return { ok: true };
     } catch (err) {
+      logUpdater('ERROR', `checkForUpdates failed: ${err && err.message ? err.message : String(err)}`);
       const msg = formatUpdaterError(err);
       updateState({ status: 'error', error: msg });
       return { ok: false, error: msg };
@@ -429,7 +525,10 @@ function createUpdaterController({
 }
 
 module.exports = {
+  APPROVED_UPDATE_HOSTS,
   createUpdaterController,
   formatUpdaterError,
+  sanitizeUrlForLog,
+  assertApprovedUpdateUrl,
   verifyEd25519Signature,
 };

@@ -15,6 +15,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release tag belongs to nithilaa branch (never main)
+        shell: pwsh
+        run: |
+          git fetch origin nithilaa --depth=50
+          git merge-base --is-ancestor HEAD origin/nithilaa
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Release tag HEAD is not on origin/nithilaa. Refusing to release from another branch."
+            exit 1
+          }
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -53,6 +65,9 @@ jobs:
       - name: Run updater, security & migration tests
         run: npm run test:updater
 
+      - name: Run onboarding & tutorial isolation tests
+        run: npx tsx scripts/verify-onboarding.ts
+
       - name: Package NSIS installer locally (before signing & publishing)
         shell: pwsh
         run: |
@@ -79,6 +94,16 @@ jobs:
           node scripts/sign-manifest.mjs $manifest
           node scripts/sign-manifest.mjs --verify $manifest
 
+          # Verify installer SHA-512 matches manifest before publishing
+          $ver = "${{ steps.meta.outputs.version }}"
+          $exe = "release/Water-Business-Manager-Setup-$ver.exe"
+          $expectedHash = [Convert]::ToBase64String([System.Security.Cryptography.SHA512]::Create().ComputeHash([System.IO.File]::OpenRead($exe)))
+          if (-not (Select-String -Path $manifest -SimpleMatch $expectedHash -Quiet)) {
+            Write-Error "Installer SHA-512 hash does not match $manifest!"
+            exit 1
+          }
+          Write-Host "Verified installer SHA-512 matches $manifest"
+
       - name: Publish signed release assets to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,6 +111,11 @@ jobs:
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
           $tag = "${{ steps.meta.outputs.tag_name }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Error "Release $tag already exists. Refusing to overwrite an existing release."
+            exit 1
+          }
           $isBeta = "${{ steps.meta.outputs.is_beta }}" -eq "True"
           $manifest = if ($isBeta) { "release/beta.yml" } else { "release/latest.yml" }
           $exe = "release/Water-Business-Manager-Setup-$ver.exe"

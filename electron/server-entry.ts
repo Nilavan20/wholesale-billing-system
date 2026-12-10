@@ -2,7 +2,13 @@ import express from 'express';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import { closeAllDatabases, createPreUpdateBackup, initDatabase, runDailyAutoBackup } from '../src/server/db.ts';
+import {
+  closeAllDatabases,
+  createPreUpdateBackup,
+  initDatabase,
+  runDailyAutoBackup,
+  runPostUpdateHealthCheck,
+} from '../src/server/db.ts';
 import { createApiRouter } from '../src/server/routes.ts';
 
 export interface DesktopServerHandle {
@@ -13,6 +19,7 @@ export interface DesktopServerHandle {
     currentVersion: string,
     nextVersion?: string | null,
   ) => { ok: boolean; path?: string; error?: string };
+  verifyHealth: () => ReturnType<typeof runPostUpdateHealthCheck>;
   closeDatabase: () => void;
 }
 
@@ -42,6 +49,11 @@ export async function startDesktopServer(
     res.json({ ok: true, service: 'wholesale-water-billing', mode: 'desktop' });
   });
 
+  app.get('/api/health/deep', (_req, res) => {
+    const health = runPostUpdateHealthCheck();
+    res.status(health.ok ? 200 : 503).json(health);
+  });
+
   app.use('/api', createApiRouter());
   app.use(express.static(distDir));
   app.get('*', (_req, res) => {
@@ -63,6 +75,7 @@ export async function startDesktopServer(
     port: actualPort,
     url: `http://${host}:${actualPort}`,
     createPreUpdateBackup,
+    verifyHealth: runPostUpdateHealthCheck,
     closeDatabase: () => {
       closeAllDatabases();
     },

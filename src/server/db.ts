@@ -84,6 +84,13 @@ export function initDatabase(): void {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL,
+      integrity_ok INTEGER NOT NULL DEFAULT 1
+    );
+
     CREATE TABLE IF NOT EXISTS staff (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -373,7 +380,19 @@ export function getSchemaVersion(): number {
 }
 
 export function runSchemaMigrations(migrations: SchemaMigration[] = SCHEMA_MIGRATIONS): number {
+  const preCheck = db.prepare(`PRAGMA integrity_check;`).get() as { integrity_check?: string } | undefined;
+  if (preCheck?.integrity_check !== 'ok') {
+    throw new Error(`ERR_DB_INTEGRITY_FAILED: Pre-migration integrity check failed (${preCheck?.integrity_check || 'unknown'}).`);
+  }
+
   let currentVersion = getSchemaVersion();
+  const maxSupportedVersion = migrations.reduce((max, m) => Math.max(max, m.version), CURRENT_SCHEMA_VERSION);
+  if (currentVersion > maxSupportedVersion) {
+    throw new Error(
+      `ERR_UNSUPPORTED_SCHEMA_VERSION: Database schema v${currentVersion} is newer than this version supports (v${maxSupportedVersion}). Please update Water Business Manager.`,
+    );
+  }
+
   const pending = migrations
     .filter((m) => m.version > currentVersion)
     .sort((a, b) => a.version - b.version);
@@ -382,30 +401,41 @@ export function runSchemaMigrations(migrations: SchemaMigration[] = SCHEMA_MIGRA
     return currentVersion;
   }
 
-  // If upgrading an already-populated database (currentVersion > 0), take a verified backup first.
+  // If upgrading an already-populated database (currentVersion > 0), take a verified WAL-safe backup first.
   const staffCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM staff`).get() as { cnt: number }).cnt;
   if (currentVersion > 0 && staffCount > 0) {
     const targetVersion = pending[pending.length - 1].version;
     const today = getColomboBusinessDate();
+    const suffix = crypto.randomUUID().slice(0, 4);
     const backupPath = path.join(
       path.dirname(DB_FILE),
       'backups',
-      `pre-migration-v${currentVersion}-to-v${targetVersion}-${today}.db`,
+      `pre-migration-v${currentVersion}-to-v${targetVersion}-${today}-${suffix}.db`,
     );
     createDatabaseBackup(backupPath);
-    if (!fs.existsSync(backupPath) || fs.statSync(backupPath).size === 0) {
-      throw new Error(`Pre-migration backup verification failed at ${backupPath}`);
-    }
   }
 
   for (const migration of pending) {
     withTransaction(() => {
-      migration.up();
+      const alreadyApplied = db
+        .prepare(`SELECT version FROM schema_migrations WHERE version = ?`)
+        .get(migration.version) as { version?: number } | undefined;
+      if (!alreadyApplied) {
+        migration.up();
+        db.prepare(
+          `INSERT OR REPLACE INTO schema_migrations (version, name, applied_at, integrity_ok) VALUES (?, ?, ?, 1)`,
+        ).run(migration.version, migration.name, getColomboTimestamp());
+      }
       db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', ?)`).run(
         String(migration.version),
       );
     });
     currentVersion = migration.version;
+  }
+
+  const postCheck = db.prepare(`PRAGMA integrity_check;`).get() as { integrity_check?: string } | undefined;
+  if (postCheck?.integrity_check !== 'ok') {
+    throw new Error(`ERR_DB_INTEGRITY_FAILED: Post-migration integrity check failed (${postCheck?.integrity_check || 'unknown'}).`);
   }
 
   return currentVersion;
@@ -1348,11 +1378,40 @@ export function cleanupTutorialSandbox(): { ok: boolean; removedCount: number } 
 export function createDatabaseBackup(targetPath: string): void {
   const resolved = path.resolve(targetPath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
-  if (fs.existsSync(resolved)) {
-    fs.unlinkSync(resolved);
+  const tmpPath = `${resolved}.tmp-${crypto.randomUUID().slice(0, 6)}`;
+  if (fs.existsSync(tmpPath)) {
+    fs.unlinkSync(tmpPath);
   }
-  const escaped = resolved.replace(/'/g, "''");
-  db.exec(`VACUUM INTO '${escaped}';`);
+  try {
+    const escaped = tmpPath.replace(/'/g, "''");
+    db.exec(`VACUUM INTO '${escaped}';`);
+
+    // Verify backup integrity before committing it over targetPath
+    const verifyDb = new DatabaseSync(tmpPath, { readOnly: true });
+    try {
+      const row = verifyDb.prepare(`PRAGMA integrity_check;`).get() as
+        | { integrity_check?: string }
+        | undefined;
+      if (row?.integrity_check !== 'ok') {
+        throw new Error(`Backup integrity check failed: ${row?.integrity_check || 'unknown'}`);
+      }
+    } finally {
+      verifyDb.close();
+    }
+
+    if (fs.existsSync(resolved)) {
+      fs.unlinkSync(resolved);
+    }
+    fs.renameSync(tmpPath, resolved);
+  } finally {
+    if (fs.existsSync(tmpPath)) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore temp cleanup failure
+      }
+    }
+  }
 }
 
 export function createPreUpdateBackup(
@@ -1364,20 +1423,50 @@ export function createPreUpdateBackup(
     const safeCurrent = String(currentVersion || 'unknown').replace(/[^a-zA-Z0-9._-]/g, '_');
     const safeNext = String(nextVersion || 'next').replace(/[^a-zA-Z0-9._-]/g, '_');
     const stamp = getColomboBusinessDate();
-    const targetFile = path.join(
+    let targetFile = path.join(
       backupsDir,
       `pre-update-v${safeCurrent}-to-v${safeNext}-${stamp}.db`,
     );
+    if (fs.existsSync(targetFile)) {
+      targetFile = path.join(
+        backupsDir,
+        `pre-update-v${safeCurrent}-to-v${safeNext}-${stamp}-${crypto.randomUUID().slice(0, 6)}.db`,
+      );
+    }
+
+    const srcCounts = {
+      staff: Number((db.prepare(`SELECT COUNT(*) AS c FROM staff`).get() as { c: number }).c ?? 0),
+      products: Number((db.prepare(`SELECT COUNT(*) AS c FROM products`).get() as { c: number }).c ?? 0),
+      customers: Number((db.prepare(`SELECT COUNT(*) AS c FROM customers`).get() as { c: number }).c ?? 0),
+      invoices: Number((db.prepare(`SELECT COUNT(*) AS c FROM invoices`).get() as { c: number }).c ?? 0),
+      payments: Number((db.prepare(`SELECT COUNT(*) AS c FROM payments`).get() as { c: number }).c ?? 0),
+    };
 
     createDatabaseBackup(targetFile);
 
-    if (!fs.existsSync(targetFile)) {
-      return { ok: false, error: 'Backup file was not created.' };
+    if (!fs.existsSync(targetFile) || fs.statSync(targetFile).size <= 0) {
+      return { ok: false, error: 'Backup file was not created or is empty.' };
     }
-    const stat = fs.statSync(targetFile);
-    if (stat.size <= 0) {
-      return { ok: false, error: 'Backup file is empty.' };
+
+    // Verify essential business record counts match source
+    const bDb = new DatabaseSync(targetFile, { readOnly: true });
+    try {
+      const bCounts = {
+        staff: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM staff`).get() as { c: number }).c ?? 0),
+        products: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM products`).get() as { c: number }).c ?? 0),
+        customers: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM customers`).get() as { c: number }).c ?? 0),
+        invoices: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM invoices`).get() as { c: number }).c ?? 0),
+        payments: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM payments`).get() as { c: number }).c ?? 0),
+      };
+      for (const k of ['staff', 'products', 'customers', 'invoices', 'payments'] as const) {
+        if (bCounts[k] !== srcCounts[k]) {
+          return { ok: false, error: `Backup record count mismatch for ${k}.` };
+        }
+      }
+    } finally {
+      bDb.close();
     }
+
     return { ok: true, path: targetFile };
   } catch (err) {
     return {
@@ -1428,7 +1517,7 @@ export function stageDatabaseRestore(filename: string): {
       return { ok: false, error: 'Selected backup file does not exist.' };
     }
 
-    // Verify SQLite integrity of the backup before staging
+    // Verify SQLite integrity and schema compatibility of the backup before staging
     const checkDb = new DatabaseSync(sourcePath, { readOnly: true });
     try {
       const row = checkDb.prepare(`PRAGMA integrity_check;`).get() as
@@ -1436,6 +1525,16 @@ export function stageDatabaseRestore(filename: string): {
         | undefined;
       if (row?.integrity_check !== 'ok') {
         return { ok: false, error: 'Backup failed SQLite integrity verification.' };
+      }
+      const svRow = checkDb
+        .prepare(`SELECT value FROM app_meta WHERE key = 'schema_version'`)
+        .get() as { value?: string } | undefined;
+      const backupSchemaVersion = Number(svRow?.value ?? 0);
+      if (Number.isFinite(backupSchemaVersion) && backupSchemaVersion > CURRENT_SCHEMA_VERSION) {
+        return {
+          ok: false,
+          error: `Backup schema v${backupSchemaVersion} is newer than supported v${CURRENT_SCHEMA_VERSION}.`,
+        };
       }
     } finally {
       checkDb.close();
@@ -1462,10 +1561,10 @@ export function stageDatabaseRestore(filename: string): {
 
 export function runDailyAutoBackup(maxBackups = 7): string | null {
   try {
-    const initialized = db.prepare(`SELECT value FROM app_meta WHERE key = 'initialized'`).get() as
-      | { value: string }
-      | undefined;
-    if (initialized?.value !== 'true') {
+    const staffCount = Number(
+      (db.prepare(`SELECT COUNT(*) AS cnt FROM staff`).get() as { cnt: number }).cnt ?? 0,
+    );
+    if (staffCount <= 0) {
       return null;
     }
 
@@ -1480,7 +1579,8 @@ export function runDailyAutoBackup(maxBackups = 7): string | null {
       .sort()
       .reverse();
 
-    for (const stale of files.slice(maxBackups)) {
+    const keepCount = Math.max(1, maxBackups);
+    for (const stale of files.slice(keepCount)) {
       try {
         fs.unlinkSync(path.join(backupsDir, stale));
       } catch {
@@ -1490,5 +1590,76 @@ export function runDailyAutoBackup(maxBackups = 7): string | null {
     return targetFile;
   } catch {
     return null;
+  }
+}
+
+export function runPostUpdateHealthCheck(): {
+  ok: boolean;
+  integrityOk: boolean;
+  schemaVersion: number;
+  maxSupportedVersion: number;
+  essentialTablesOk: boolean;
+  counts: {
+    staff: number;
+    products: number;
+    customers: number;
+    invoices: number;
+    payments: number;
+  };
+  error?: string;
+} {
+  try {
+    const integrity = db.prepare(`PRAGMA integrity_check;`).get() as
+      | { integrity_check?: string }
+      | undefined;
+    const integrityOk = integrity?.integrity_check === 'ok';
+    const schemaVersion = getSchemaVersion();
+    const requiredTables = [
+      'app_meta',
+      'schema_migrations',
+      'shop_details',
+      'staff',
+      'products',
+      'stock_batches',
+      'customers',
+      'invoices',
+      'payments',
+      'audit_log',
+    ];
+    const present = new Set(
+      (
+        db
+          .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`)
+          .all() as Array<{ name: string }>
+      ).map((r) => r.name),
+    );
+    const essentialTablesOk = requiredTables.every((t) => present.has(t));
+    const counts = {
+      staff: Number((db.prepare(`SELECT COUNT(*) AS c FROM staff`).get() as { c: number }).c ?? 0),
+      products: Number((db.prepare(`SELECT COUNT(*) AS c FROM products`).get() as { c: number }).c ?? 0),
+      customers: Number((db.prepare(`SELECT COUNT(*) AS c FROM customers`).get() as { c: number }).c ?? 0),
+      invoices: Number((db.prepare(`SELECT COUNT(*) AS c FROM invoices`).get() as { c: number }).c ?? 0),
+      payments: Number((db.prepare(`SELECT COUNT(*) AS c FROM payments`).get() as { c: number }).c ?? 0),
+    };
+    const ok = integrityOk && essentialTablesOk && schemaVersion <= CURRENT_SCHEMA_VERSION;
+    return {
+      ok,
+      integrityOk,
+      schemaVersion,
+      maxSupportedVersion: CURRENT_SCHEMA_VERSION,
+      essentialTablesOk,
+      counts,
+      error: ok ? undefined : 'Post-update database health check failed.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      integrityOk: false,
+      schemaVersion: 0,
+      maxSupportedVersion: CURRENT_SCHEMA_VERSION,
+      essentialTablesOk: false,
+      counts: { staff: 0, products: 0, customers: 0, invoices: 0, payments: 0 },
+      error: err instanceof Error ? err.message : 'Health check error',
+    };
   }
 }
