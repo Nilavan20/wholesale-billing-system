@@ -4,6 +4,7 @@ import { api, ApiError } from './services/api';
 import { hydratePendingOperations, resetPendingCacheOnLogout } from './services/operations';
 import type { Role, Screen, ShopDetailsConfig } from './types';
 import { Shell } from './components/Shell';
+import { DemoTour } from './components/DemoTour';
 import { Icon } from './components/Icon';
 import { Login } from './pages/Login';
 
@@ -488,6 +489,9 @@ function AuthenticatedApp({
           )}
         </Suspense>
       </Shell>
+
+      {/* Step-by-step guide, demo shop only (stock entry needs Owner or Manager) */}
+      {session.trialMode && session.role !== 'employee' && !locked && <DemoTour />}
 
       {/* Lock overlay renders above Shell WITHOUT unmounting active drafts */}
       {locked && (

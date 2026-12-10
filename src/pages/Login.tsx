@@ -12,6 +12,13 @@ const roleMeta: Record<Role, { labelEn: string; labelTa: string; badgeColor: str
   employee: { labelEn: 'Cashier / Staff', labelTa: 'பணியாளர்', badgeColor: '#D97706', icon: 'hand' },
 };
 
+// Fixed demo accounts (never lock, trial mode only). See evaluateStaffPinAttempt in routes.ts.
+const DEMO_ACCOUNTS: Array<{ id: string; pin: string }> = [
+  { id: 'STF-OWNER', pin: '1234' },
+  { id: 'STF-MGR', pin: '2345' },
+  { id: 'STF-EMP', pin: '3456' },
+];
+
 export function Login({
   onLogin,
 }: {
@@ -48,6 +55,11 @@ export function Login({
   const [phone, setPhone] = useState('');
   const [setupPin, setSetupPin] = useState('');
   const [setupPinConfirm, setSetupPinConfirm] = useState('');
+  // Exit Demo (trial mode only)
+  const [showExitDemo, setShowExitDemo] = useState(false);
+  const [exitPin, setExitPin] = useState('');
+  const [exitBusy, setExitBusy] = useState(false);
+  const [exitError, setExitError] = useState('');
   const [trialCreds, setTrialCreds] = useState<Array<{ name: string; role: Role; pin: string }> | null>(null);
 
   // Keyboard navigation support: allows typing 0-9, Backspace, Escape, and Enter directly
@@ -139,6 +151,46 @@ export function Login({
       speak('Sign in failed', 'உள்நுழைய முடியவில்லை');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleExitDemo = async () => {
+    if (exitBusy || exitPin.length < 4) return;
+    setExitBusy(true);
+    setExitError('');
+    try {
+      await api.exitDemo(exitPin);
+      showToast(
+        lang === 'ta'
+          ? 'மாதிரி தரவு சேமிக்கப்பட்டு அழிக்கப்பட்டது. உங்கள் உண்மையான கடையை அமைக்கவும்.'
+          : 'Demo data saved and cleared. Set up your real shop now.',
+        'success',
+      );
+      setTimeout(() => window.location.reload(), 800);
+    } catch (err) {
+      setExitPin('');
+      if (err instanceof ApiError && (err.status === 423 || err.code === 'account_locked')) {
+        setExitError(
+          lang === 'ta'
+            ? 'கணக்கு தற்காலிகமாக பூட்டப்பட்டுள்ளது. 5 நிமிடங்கள் கழித்து முயற்சிக்கவும்.'
+            : 'Account temporarily locked. Please try again in 5 minutes.',
+        );
+      } else if (err instanceof ApiError && err.status === 409) {
+        setExitError(
+          lang === 'ta'
+            ? 'மாதிரி கடை இயங்கவில்லை. எதுவும் அழிக்கப்படவில்லை.'
+            : 'Demo mode is not active. Nothing was cleared.',
+        );
+        loadStatus();
+      } else if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setExitError(
+          lang === 'ta' ? 'தவறான உரிமையாளர் PIN. மீண்டும் முயற்சிக்கவும்.' : 'Incorrect owner PIN. Please try again.',
+        );
+      } else {
+        setExitError(err instanceof Error ? err.message : 'Could not exit demo');
+      }
+    } finally {
+      setExitBusy(false);
     }
   };
 
@@ -868,6 +920,158 @@ export function Login({
               <Icon name="check" size={20} />
               <span>{loading ? (lang === 'ta' ? 'உள்நுழைகிறது...' : 'Signing in...') : t('signIn')}</span>
             </button>
+
+            {/* Demo accounts + Exit Demo: only while the shop is in trial (demo) mode */}
+            {status?.trialMode && (
+              <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px dashed #CBD5E1' }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#64748B', marginBottom: 8, textAlign: 'center' }}>
+                  {lang === 'ta' ? 'மாதிரி கணக்குகள் (ஒரே அழுத்தில் உள்நுழைக)' : 'Demo accounts (one-click sign in)'}
+                </div>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {DEMO_ACCOUNTS.map((acct) => {
+                    const staff = activeStaffList.find((s) => s.id === acct.id);
+                    if (!staff) return null;
+                    const meta = roleMeta[staff.role] || roleMeta.employee;
+                    return (
+                      <button
+                        key={acct.id}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => submitPinLogin(acct.pin, staff)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '10px 14px',
+                          borderRadius: 12,
+                          border: '1px solid #BAE6FD',
+                          background: '#F0F9FF',
+                          color: '#0369A1',
+                          fontWeight: 800,
+                          fontSize: 13,
+                          cursor: loading ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        <span>{lang === 'ta' ? meta.labelTa : meta.labelEn}</span>
+                        <span style={{ letterSpacing: '2px' }}>PIN {acct.pin}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExitDemo((v) => !v);
+                    setExitPin('');
+                    setExitError('');
+                  }}
+                  style={{
+                    display: 'block',
+                    margin: '14px auto 0',
+                    background: 'none',
+                    border: 'none',
+                    color: '#DC2626',
+                    fontSize: 13,
+                    fontWeight: 800,
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {lang === 'ta' ? 'மாதிரி கடையை முடித்து, என் உண்மையான கடையை அமை' : 'Exit Demo, set up my real shop'}
+                </button>
+
+                {showExitDemo && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: 14,
+                      borderRadius: 12,
+                      background: '#FEF2F2',
+                      border: '1px solid #FECACA',
+                      display: 'grid',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#991B1B', lineHeight: 1.5 }}>
+                      All demo data will be cleared. A backup copy of the demo is saved first. Enter the owner PIN to continue.
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#991B1B', lineHeight: 1.5 }}>
+                      மாதிரி தரவு அனைத்தும் அழிக்கப்படும். முதலில் மாதிரி தரவின் நகல் சேமிக்கப்படும். தொடர உரிமையாளர் PIN உள்ளிடவும்.
+                    </div>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      value={exitPin}
+                      onChange={(e) => {
+                        setExitError('');
+                        setExitPin(e.target.value.replace(/\D/g, '').slice(0, 8));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleExitDemo();
+                        }
+                      }}
+                      placeholder={lang === 'ta' ? 'உரிமையாளர் PIN' : 'Owner PIN'}
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        border: '1px solid #FCA5A5',
+                        fontSize: 15,
+                        fontWeight: 700,
+                        letterSpacing: '4px',
+                        outline: 'none',
+                      }}
+                    />
+                    {exitError && (
+                      <div style={{ color: '#DC2626', fontSize: 13, fontWeight: 700 }}>{exitError}</div>
+                    )}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowExitDemo(false);
+                          setExitPin('');
+                          setExitError('');
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: '10px 0',
+                          borderRadius: 10,
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          color: '#475569',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {lang === 'ta' ? 'ரத்து' : 'Cancel'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exitBusy || exitPin.length < 4}
+                        onClick={handleExitDemo}
+                        style={{
+                          flex: 2,
+                          padding: '10px 0',
+                          borderRadius: 10,
+                          border: 'none',
+                          background: exitBusy || exitPin.length < 4 ? '#FCA5A5' : '#DC2626',
+                          color: '#FFFFFF',
+                          fontWeight: 800,
+                          cursor: exitBusy || exitPin.length < 4 ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {exitBusy
+                          ? lang === 'ta' ? 'அழிக்கிறது...' : 'Clearing...'
+                          : lang === 'ta' ? 'உறுதி செய்து அழி' : 'Confirm and clear demo'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </main>
