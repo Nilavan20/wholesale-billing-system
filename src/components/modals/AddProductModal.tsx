@@ -105,20 +105,6 @@ export function AddProductModal({
       return;
     }
 
-    const discountVal = discountPerUnit.trim() === '' ? 0 : Number(discountPerUnit);
-    if (isNaN(discountVal) || discountVal < 0) {
-      setError(lang === 'ta' ? 'சரியான தள்ளுபடி தொகை உள்ளிடவும்' : 'Enter a valid discount amount');
-      return;
-    }
-    if (priceVal !== null && discountVal > priceVal) {
-      setError(
-        lang === 'ta'
-          ? 'ஒரு பொருளுக்கான தள்ளுபடி விற்பனை விலையை விட அதிகமாக இருக்க முடியாது'
-          : 'Discount per unit cannot exceed selling price',
-      );
-      return;
-    }
-
     if (qtyNum > 0 && costVal === null) {
       setError(
         lang === 'ta'
@@ -140,7 +126,6 @@ export function AddProductModal({
           sku: sku.trim() || undefined,
           unit,
           selling_price: priceVal,
-          discount: discountVal,
           buying_price: costVal,
           discount: discountVal,
           opening_qty: qtyNum,
