@@ -154,18 +154,36 @@ async function createAppWindow() {
     }
   });
 
+  const isSameOriginAsServer = (targetUrl) => {
+    try {
+      return new URL(targetUrl).origin === new URL(serverHandle.url).origin;
+    } catch {
+      return false;
+    }
+  };
+  const openSafeExternal = (targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        shell.openExternal(parsed.toString());
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  };
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(serverHandle.url)) {
-      shell.openExternal(url);
+    if (!isSameOriginAsServer(url)) {
+      openSafeExternal(url);
       return { action: 'deny' };
     }
     return { action: 'allow' };
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith(serverHandle.url)) {
+    if (!isSameOriginAsServer(url)) {
       event.preventDefault();
-      shell.openExternal(url);
+      openSafeExternal(url);
     }
   });
 
@@ -261,6 +279,7 @@ if (!gotLock) {
         updaterController.scheduleStartupCheck(4000);
       }
     } catch (err) {
+      logDiag('ERROR', `Startup error: ${err && err.stack ? err.stack : err && err.message ? err.message : String(err)}`);
       if (!isQuitting) {
         dialog.showErrorBox(
           'Water Business Manager - Startup Error',

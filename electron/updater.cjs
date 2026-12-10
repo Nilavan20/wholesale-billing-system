@@ -483,7 +483,7 @@ function createUpdaterController({
       }
     }
 
-    autoUpdater.quitAndInstall(false, true);
+    autoUpdater.quitAndInstall(true, true);
     return { ok: true };
   }
 

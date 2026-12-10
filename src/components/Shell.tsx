@@ -12,6 +12,7 @@ export function Shell({
   role,
   name,
   shopName,
+  businessId,
   trialMode,
   onLock,
   onLogout,
@@ -23,6 +24,7 @@ export function Shell({
   role: Role;
   name: string;
   shopName?: string;
+  businessId?: string | null;
   trialMode?: boolean;
   onLock: () => void;
   onLogout: () => void;
@@ -194,7 +196,7 @@ export function Shell({
             <span>{serverOnline ? t('localDbOnline') : t('localDbOffline')}</span>
           </div>
           <div className="wbm-app-version">
-            {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர் v1.0.3' : 'Water Business Manager v1.0.3'}
+            {lang === 'ta' ? 'குடிநீர் வணிக மேலாளர் v1.0.4' : 'Water Business Manager v1.0.4'}
           </div>
         </div>
       </aside>
@@ -223,6 +225,23 @@ export function Shell({
               <span className="wbm-page-indicator">💧</span>
               <h1 className="wbm-topbar-title">{currentTitle}</h1>
             </div>
+            {businessId && (
+              <span
+                title={`Business ID: ${businessId}`}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: '#0369A1',
+                  background: '#E0F2FE',
+                  border: '1px solid #BAE6FD',
+                  borderRadius: 999,
+                  padding: '2px 8px',
+                  fontFamily: 'var(--font-mono, monospace)',
+                }}
+              >
+                ID: {businessId.slice(0, 8)}
+              </span>
+            )}
             {trialMode && (
               <span className="wbm-badge-trial">
                 {t('trialMode')}

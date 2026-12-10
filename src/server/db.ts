@@ -4,6 +4,40 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { getColomboBusinessDate, getColomboTimestamp } from '../shared/colomboTime.ts';
+import {
+  appendExternalBackupAudit,
+  createWalSafeVerifiedBackup,
+  formatBackupFilename,
+  listBusinessBackups,
+  pruneDailyBackupsSafely,
+  readBackupMetadata,
+  verifyBackupFile,
+  type BackupMetadata,
+  type DatabaseBackupInfo,
+} from './backupManager.ts';
+import {
+  getRestoreJournalPath,
+  recoverInterruptedRestoreOnStartup,
+  writeRestoreJournalAtomically,
+  type RestoreJournalRecord,
+} from './restoreJournal.ts';
+import {
+  closeDeviceRegistry,
+  getActiveBusinessId,
+  getBusinessById,
+  getBusinessDbPath,
+  getDeviceId,
+  getRegistryMeta,
+  initDeviceRegistry,
+  listBusinesses,
+  registerBusinessInRegistry,
+  resolveLegacySingleDbPath,
+  resolveWorkspaceRoot,
+  setActiveBusinessId,
+  setRegistryMeta,
+  syncStaffMappingsForBusiness,
+  type RegistryBusinessRecord,
+} from './registry.ts';
 import type {
   AuditLogEntry,
   Customer,
@@ -19,36 +53,55 @@ import type {
   StockBatch,
 } from '../shared/types.ts';
 
-const DB_FILE = process.env.DB_PATH
-  ? path.resolve(process.cwd(), process.env.DB_PATH)
-  : path.resolve(process.cwd(), 'data', 'wholesale-billing.db');
-
-fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
-
-const mainDb = new DatabaseSync(DB_FILE);
-mainDb.exec('PRAGMA journal_mode = WAL;');
-mainDb.exec('PRAGMA foreign_keys = ON;');
-mainDb.exec('PRAGMA busy_timeout = 5000;');
-
 const dbContext = new AsyncLocalStorage<DatabaseSync>();
+let activeDb: DatabaseSync | null = null;
+let activeBusinessId: string | null = null;
+let activeDbFile: string | null = null;
 let tutorialDb: DatabaseSync | null = null;
-const TUTORIAL_DB_FILE = `${DB_FILE}.tutorial`;
 
-export const db: DatabaseSync = new Proxy(mainDb, {
-  get(target, prop) {
-    const active = dbContext.getStore() ?? target;
+export function hasActiveBusiness(): boolean {
+  return activeDb !== null && activeBusinessId !== null && activeDbFile !== null;
+}
+
+export function getActiveBusinessIdSafe(): string | null {
+  return activeBusinessId;
+}
+
+export function getActiveDbFile(): string {
+  if (activeDbFile) return activeDbFile;
+  const activeId = getActiveBusinessId();
+  if (activeId) return getBusinessDbPath(activeId);
+  return resolveLegacySingleDbPath();
+}
+
+function getActiveTutorialDbFile(): string {
+  return `${getActiveDbFile()}.tutorial`;
+}
+
+function getActiveDb(): DatabaseSync {
+  if (!activeDb) {
+    throw new Error('ERR_NO_ACTIVE_BUSINESS: No business workspace is currently active.');
+  }
+  return activeDb;
+}
+
+export const db: DatabaseSync = new Proxy({} as DatabaseSync, {
+  get(_target, prop) {
+    const active = dbContext.getStore() ?? getActiveDb();
     const val = (active as unknown as Record<PropertyKey, unknown>)[prop];
     return typeof val === 'function' ? val.bind(active) : val;
   },
 });
 
 export function runWithMainDb<T>(fn: () => T): T {
-  return dbContext.run(mainDb, fn);
+  return dbContext.run(getActiveDb(), fn);
 }
 
 function getOrOpenTutorialDb(): DatabaseSync {
   if (tutorialDb) return tutorialDb;
-  const instance = new DatabaseSync(TUTORIAL_DB_FILE);
+  const tFile = getActiveTutorialDbFile();
+  fs.mkdirSync(path.dirname(tFile), { recursive: true });
+  const instance = new DatabaseSync(tFile);
   instance.exec('PRAGMA journal_mode = WAL;');
   instance.exec('PRAGMA foreign_keys = ON;');
   instance.exec('PRAGMA busy_timeout = 5000;');
@@ -61,7 +114,7 @@ export function runWithTutorialDb<T>(fn: () => T): T {
   return dbContext.run(tDb, fn);
 }
 
-export function closeAllDatabases(): void {
+export function closeActiveBusinessDb(): void {
   if (tutorialDb) {
     try {
       tutorialDb.close();
@@ -70,14 +123,314 @@ export function closeAllDatabases(): void {
     }
     tutorialDb = null;
   }
-  try {
-    mainDb.close();
-  } catch {
-    // ignore
+  if (activeDb) {
+    try {
+      activeDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch {
+      // ignore
+    }
+    try {
+      activeDb.close();
+    } catch {
+      // ignore
+    }
+    activeDb = null;
+  }
+  activeBusinessId = null;
+  activeDbFile = null;
+}
+
+export function closeAllDatabases(): void {
+  closeActiveBusinessDb();
+  closeDeviceRegistry();
+}
+
+function applyPendingRestoreIfPresent(dbPath: string, businessId?: string): void {
+  const pendingRestorePath = `${dbPath}.pending-restore`;
+  if (!fs.existsSync(pendingRestorePath)) return;
+  const backupsDir = path.join(path.dirname(dbPath), 'backups');
+  const check = verifyBackupFile(pendingRestorePath, {
+    maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+    expectedBusinessId: businessId ?? null,
+    requireNonEmptyStaff: true,
+  });
+  if (check.valid) {
+    fs.mkdirSync(backupsDir, { recursive: true });
+    if (fs.existsSync(dbPath)) {
+      const replacedBackup = path.join(backupsDir, `replaced-before-restore-${Date.now()}.db`);
+      fs.renameSync(dbPath, replacedBackup);
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      const sidecar = `${dbPath}${suffix}`;
+      if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+    }
+    fs.renameSync(pendingRestorePath, dbPath);
+    appendExternalBackupAudit(backupsDir, {
+      event: 'PENDING_RESTORE_APPLIED',
+      businessId: businessId ?? check.businessId,
+      filename: path.basename(pendingRestorePath),
+      ok: true,
+    });
+  } else {
+    appendExternalBackupAudit(backupsDir, {
+      event: 'PENDING_RESTORE_REJECTED',
+      businessId: businessId ?? null,
+      filename: path.basename(pendingRestorePath),
+      ok: false,
+      detail: check.error,
+    });
+    try {
+      fs.unlinkSync(pendingRestorePath);
+    } catch {
+      // ignore
+    }
   }
 }
 
-export function initDatabase(): void {
+function openBusinessDbHandle(
+  businessId: string,
+  options?: { skipJournalRecovery?: boolean; onRecoveryCheckpoint?: (stage: string) => void },
+): void {
+  const dbPath = getBusinessDbPath(businessId);
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  if (!options?.skipJournalRecovery) {
+    recoverInterruptedRestoreOnStartup(
+      dbPath,
+      businessId,
+      CURRENT_SCHEMA_VERSION,
+      options?.onRecoveryCheckpoint,
+    );
+  }
+  applyPendingRestoreIfPresent(dbPath, businessId);
+  const instance = new DatabaseSync(dbPath);
+  instance.exec('PRAGMA journal_mode = WAL;');
+  instance.exec('PRAGMA foreign_keys = ON;');
+  instance.exec('PRAGMA busy_timeout = 5000;');
+  activeDb = instance;
+  activeBusinessId = businessId;
+  activeDbFile = dbPath;
+}
+
+function inspectBusinessSnapshotReadOnly(dbPath: string): {
+  valid: boolean;
+  error?: string;
+  staffCount: number;
+  productsCount: number;
+  customersCount: number;
+  invoicesCount: number;
+  paymentsCount: number;
+  invoiceTotalSumCents: number;
+  customerBalanceSumCents: number;
+  shopNameEn: string;
+  shopNameTa: string;
+  staffRows: Array<{ id: string; name: string; role: StaffRole }>;
+} {
+  let rdb: DatabaseSync | null = null;
+  try {
+    rdb = new DatabaseSync(dbPath, { readOnly: true });
+    const integrity = rdb.prepare('PRAGMA integrity_check;').get() as { integrity_check?: string } | undefined;
+    if (integrity?.integrity_check !== 'ok') {
+      return {
+        valid: false,
+        error: `SQLite integrity_check failed (${integrity?.integrity_check || 'unknown'})`,
+        staffCount: 0,
+        productsCount: 0,
+        customersCount: 0,
+        invoicesCount: 0,
+        paymentsCount: 0,
+        invoiceTotalSumCents: 0,
+        customerBalanceSumCents: 0,
+        shopNameEn: '',
+        shopNameTa: '',
+        staffRows: [],
+      };
+    }
+    const tables = new Set(
+      (rdb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>).map(
+        (r) => r.name,
+      ),
+    );
+    const countOf = (t: string) =>
+      tables.has(t) ? Number((rdb!.prepare(`SELECT COUNT(*) AS c FROM "${t}"`).get() as { c: number }).c ?? 0) : 0;
+    const sumOf = (t: string, col: string) =>
+      tables.has(t)
+        ? Number((rdb!.prepare(`SELECT COALESCE(SUM("${col}"), 0) AS s FROM "${t}"`).get() as { s: number }).s ?? 0)
+        : 0;
+    let shopNameEn = '';
+    let shopNameTa = '';
+    if (tables.has('shop_details')) {
+      const sd = rdb.prepare('SELECT name_en, name_ta FROM shop_details WHERE id = 1').get() as
+        | { name_en?: string; name_ta?: string }
+        | undefined;
+      shopNameEn = String(sd?.name_en || '').trim();
+      shopNameTa = String(sd?.name_ta || '').trim();
+    }
+    const staffRows = tables.has('staff')
+      ? (rdb.prepare(`SELECT id, name, role FROM staff`).all() as Array<{ id: string; name: string; role: StaffRole }>)
+      : [];
+    return {
+      valid: true,
+      staffCount: countOf('staff'),
+      productsCount: countOf('products'),
+      customersCount: countOf('customers'),
+      invoicesCount: countOf('invoices'),
+      paymentsCount: countOf('payments'),
+      invoiceTotalSumCents: sumOf('invoices', 'invoice_total_cents'),
+      customerBalanceSumCents: sumOf('customers', 'balance_cents'),
+      shopNameEn,
+      shopNameTa,
+      staffRows,
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : String(err),
+      staffCount: 0,
+      productsCount: 0,
+      customersCount: 0,
+      invoicesCount: 0,
+      paymentsCount: 0,
+      invoiceTotalSumCents: 0,
+      customerBalanceSumCents: 0,
+      shopNameEn: '',
+      shopNameTa: '',
+      staffRows: [],
+    };
+  } finally {
+    if (rdb) {
+      try {
+        rdb.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+function vacuumCopyVerified(srcPath: string, destPath: string): void {
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  if (fs.existsSync(destPath)) {
+    fs.unlinkSync(destPath);
+  }
+  const src = new DatabaseSync(srcPath);
+  try {
+    const escaped = destPath.replace(/'/g, "''");
+    src.exec(`VACUUM INTO '${escaped}';`);
+  } finally {
+    src.close();
+  }
+  const check = inspectBusinessSnapshotReadOnly(destPath);
+  if (!check.valid) {
+    throw new Error(`WAL-safe copy failed integrity check: ${check.error || 'unknown'}`);
+  }
+}
+
+function migrateLegacySingleDbIfPresent(): void {
+  if (listBusinesses().length > 0) return;
+  if (getRegistryMeta('legacy_single_db_migrated')) return;
+
+  const legacyPath = resolveLegacySingleDbPath();
+  if (!fs.existsSync(legacyPath)) return;
+  const stat = fs.statSync(legacyPath);
+  if (stat.size <= 0) {
+    throw new Error(
+      `ERR_DB_INTEGRITY_FAILED: Existing database at ${legacyPath} is empty (0 bytes). Startup halted to protect business data.`,
+    );
+  }
+
+  const srcSnap = inspectBusinessSnapshotReadOnly(legacyPath);
+  if (!srcSnap.valid) {
+    throw new Error(
+      `ERR_DB_INTEGRITY_FAILED: Existing database at ${legacyPath} failed integrity check: ${srcSnap.error}`,
+    );
+  }
+
+  const hasRecords =
+    srcSnap.staffCount > 0 ||
+    srcSnap.productsCount > 0 ||
+    srcSnap.customersCount > 0 ||
+    srcSnap.invoicesCount > 0;
+  if (!hasRecords) {
+    setRegistryMeta('legacy_single_db_migrated', 'skipped_empty');
+    return;
+  }
+
+  // 1. Create verified WAL-safe pre-migration backup outside businesses/
+  const today = getColomboBusinessDate();
+  const backupPath = path.join(
+    resolveWorkspaceRoot(),
+    'backups',
+    `pre-multibiz-migration-${today}-${crypto.randomUUID().slice(0, 6)}.db`,
+  );
+  vacuumCopyVerified(legacyPath, backupPath);
+
+  // 2. Generate permanent Business ID and copy via WAL-safe VACUUM INTO
+  const businessId = crypto.randomUUID();
+  const destPath = getBusinessDbPath(businessId);
+  try {
+    vacuumCopyVerified(legacyPath, destPath);
+    const destSnap = inspectBusinessSnapshotReadOnly(destPath);
+    if (
+      !destSnap.valid ||
+      destSnap.staffCount !== srcSnap.staffCount ||
+      destSnap.productsCount !== srcSnap.productsCount ||
+      destSnap.customersCount !== srcSnap.customersCount ||
+      destSnap.invoicesCount !== srcSnap.invoicesCount ||
+      destSnap.paymentsCount !== srcSnap.paymentsCount ||
+      destSnap.invoiceTotalSumCents !== srcSnap.invoiceTotalSumCents ||
+      destSnap.customerBalanceSumCents !== srcSnap.customerBalanceSumCents
+    ) {
+      throw new Error('Migrated database verification mismatch against source records or financial totals.');
+    }
+
+    registerBusinessInRegistry({
+      businessId,
+      nameEn: srcSnap.shopNameEn || 'Water Business',
+      nameTa: srcSnap.shopNameTa || '',
+    });
+    syncStaffMappingsForBusiness(businessId, srcSnap.staffRows);
+    setActiveBusinessId(businessId);
+    setRegistryMeta('legacy_single_db_migrated', '1');
+    setRegistryMeta('legacy_source_path', legacyPath);
+  } catch (err) {
+    try {
+      fs.rmSync(path.dirname(destPath), { recursive: true, force: true });
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
+}
+
+export function initDatabase(options?: {
+  onRecoveryCheckpoint?: (stage: string) => void;
+}): void {
+  closeActiveBusinessDb();
+  initDeviceRegistry();
+  migrateLegacySingleDbIfPresent();
+
+  let activeId = getActiveBusinessId();
+  if (!activeId) {
+    const all = listBusinesses();
+    if (all.length > 0) {
+      activeId = all[0].businessId;
+      setActiveBusinessId(activeId);
+    } else {
+      activeId = crypto.randomUUID();
+      registerBusinessInRegistry({
+        businessId: activeId,
+        nameEn: 'New Business',
+        nameTa: '',
+      });
+      setActiveBusinessId(activeId);
+    }
+  }
+
+  openBusinessDbHandle(activeId, { onRecoveryCheckpoint: options?.onRecoveryCheckpoint });
+  initBusinessSchema(activeId);
+}
+
+function initBusinessSchema(businessId: string): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS app_meta (
       key TEXT PRIMARY KEY,
@@ -319,9 +672,131 @@ export function initDatabase(): void {
   db.prepare(`INSERT OR IGNORE INTO shop_details (id) VALUES (1)`).run();
 
   runSchemaMigrations();
+  const deviceId = getDeviceId();
+  db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('business_id', ?)`).run(businessId);
+  db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('device_id', ?)`).run(deviceId);
+
+  // Ensure sync_state row exists for this (business_id, device_id) and recover any interrupted processing ops
+  const now = getColomboTimestamp();
+  db.prepare(
+    `INSERT OR IGNORE INTO sync_state (business_id, device_id, last_pulled_cursor, last_successful_sync_at, sync_status, schema_version, updated_at)
+     VALUES (?, ?, '0', NULL, 'local_only', ?, ?)`,
+  ).run(businessId, deviceId, CURRENT_SCHEMA_VERSION, now);
+  db.prepare(
+    `UPDATE sync_state SET device_id = ?, schema_version = ?, updated_at = ? WHERE business_id = ?`,
+  ).run(deviceId, CURRENT_SCHEMA_VERSION, now, businessId);
+  db.prepare(
+    `UPDATE sync_outbox SET status = 'pending', last_error = COALESCE(last_error, 'Recovered after interrupted run') WHERE status = 'processing'`,
+  ).run();
+
+  const staffRows = db.prepare(`SELECT id, name, role FROM staff`).all() as Array<{
+    id: string;
+    name: string;
+    role: StaffRole;
+  }>;
+  syncStaffMappingsForBusiness(businessId, staffRows);
 }
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export function createNewBusinessWorkspace(input: {
+  nameEn: string;
+  nameTa?: string;
+  addressEn?: string;
+  addressTa?: string;
+  phone?: string;
+  taxId?: string;
+  ownerName: string;
+  ownerNameTa?: string;
+  pin: string;
+  onboardingCompleted?: boolean;
+}): {
+  business: RegistryBusinessRecord;
+  owner: { id: string; name: string; nameTa: string; role: StaffRole; onboardingCompleted: boolean };
+} {
+  const businessId = crypto.randomUUID();
+  closeActiveBusinessDb();
+  registerBusinessInRegistry({
+    businessId,
+    nameEn: input.nameEn,
+    nameTa: input.nameTa || '',
+  });
+  setActiveBusinessId(businessId);
+  openBusinessDbHandle(businessId);
+
+  const now = getColomboTimestamp();
+  const ownerId = `STAFF-OWNER-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const { salt, hash } = hashPin(input.pin);
+  const onboardingCompleted = input.onboardingCompleted ? 1 : 0;
+
+  dbContext.run(getActiveDb(), () => {
+    initBusinessSchema(businessId);
+
+    withTransaction(() => {
+      db.prepare(
+        `INSERT INTO staff (id, name, name_ta, role, pin_salt, pin_hash, is_active, failed_attempts, locked_until_ms, onboarding_completed, created_at, updated_at)
+         VALUES (?, ?, ?, 'owner', ?, ?, 1, 0, NULL, ?, ?, ?)`,
+      ).run(
+        ownerId,
+        input.ownerName.trim(),
+        (input.ownerNameTa || input.ownerName).trim(),
+        salt,
+        hash,
+        onboardingCompleted,
+        now,
+        now,
+      );
+
+      db.prepare(
+        `UPDATE shop_details
+         SET name_en = ?, name_ta = ?, address_en = ?, address_ta = ?, phone = ?, tax_id = ?, updated_at = ?
+         WHERE id = 1`,
+      ).run(
+        input.nameEn.trim(),
+        (input.nameTa || '').trim(),
+        (input.addressEn || '').trim(),
+        (input.addressTa || '').trim(),
+        (input.phone || '').trim(),
+        (input.taxId || '').trim(),
+        now,
+      );
+    });
+  });
+
+  syncStaffMappingsForBusiness(businessId, [{ id: ownerId, name: input.ownerName.trim(), role: 'owner' }]);
+
+  return {
+    business: getBusinessById(businessId)!,
+    owner: {
+      id: ownerId,
+      name: input.ownerName.trim(),
+      nameTa: (input.ownerNameTa || input.ownerName).trim(),
+      role: 'owner',
+      onboardingCompleted: onboardingCompleted === 1,
+    },
+  };
+}
+
+export function switchBusinessWorkspace(businessId: string): RegistryBusinessRecord {
+  const biz = getBusinessById(businessId);
+  if (!biz) {
+    throw new Error('Business not found on this device.');
+  }
+  const dbPath = getBusinessDbPath(businessId);
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`Business database file missing for ${biz.nameEn}.`);
+  }
+  if (activeBusinessId === businessId && activeDb) {
+    return biz;
+  }
+  closeActiveBusinessDb();
+  setActiveBusinessId(businessId);
+  openBusinessDbHandle(businessId);
+  dbContext.run(getActiveDb(), () => {
+    initBusinessSchema(businessId);
+  });
+  return biz;
+}
+
+export const CURRENT_SCHEMA_VERSION = 4;
 
 interface SchemaMigration {
   version: number;
@@ -369,6 +844,82 @@ const SCHEMA_MIGRATIONS: SchemaMigration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'multi-business-and-sync-prep-v3',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sync_metadata (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `);
+      db.prepare(`INSERT OR IGNORE INTO sync_metadata (key, value) VALUES ('sync_enabled', '0')`).run();
+      db.prepare(`INSERT OR IGNORE INTO sync_metadata (key, value) VALUES ('last_pulled_seq', '0')`).run();
+    },
+  },
+  {
+    version: 4,
+    name: 'sync-foundation-v4',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS sync_state (
+          business_id TEXT PRIMARY KEY,
+          device_id TEXT NOT NULL,
+          last_pulled_cursor TEXT NOT NULL DEFAULT '0',
+          last_successful_sync_at TEXT,
+          sync_status TEXT NOT NULL DEFAULT 'local_only',
+          schema_version INTEGER NOT NULL DEFAULT 4,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sync_outbox (
+          op_id TEXT PRIMARY KEY,
+          seq INTEGER NOT NULL,
+          business_id TEXT NOT NULL,
+          device_id TEXT NOT NULL,
+          operation_type TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          payload_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'processing', 'acked', 'conflict', 'failed')),
+          last_error TEXT,
+          next_retry_at_ms INTEGER,
+          processed_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_sync_outbox_status_seq
+          ON sync_outbox (status, seq);
+
+        CREATE TABLE IF NOT EXISTS sync_conflicts (
+          conflict_id TEXT PRIMARY KEY,
+          op_id TEXT NOT NULL,
+          business_id TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          conflict_type TEXT NOT NULL CHECK(conflict_type IN (
+            'concurrent_product_edit',
+            'concurrent_customer_edit',
+            'offline_stock_oversell',
+            'duplicate_or_invalid_op',
+            'permission_change',
+            'access_revoked'
+          )),
+          local_data TEXT NOT NULL,
+          server_data TEXT,
+          resolution_status TEXT NOT NULL DEFAULT 'open' CHECK(resolution_status IN ('open', 'resolved_local', 'resolved_server', 'dismissed')),
+          created_at TEXT NOT NULL,
+          resolved_at TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_sync_conflicts_status
+          ON sync_conflicts (resolution_status, created_at);
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(): number {
@@ -408,7 +959,7 @@ export function runSchemaMigrations(migrations: SchemaMigration[] = SCHEMA_MIGRA
     const today = getColomboBusinessDate();
     const suffix = crypto.randomUUID().slice(0, 4);
     const backupPath = path.join(
-      path.dirname(DB_FILE),
+      path.dirname(getActiveDbFile()),
       'backups',
       `pre-migration-v${currentVersion}-to-v${targetVersion}-${today}-${suffix}.db`,
     );
@@ -499,6 +1050,23 @@ export function hashPayload(obj: unknown): string {
 }
 
 export function withTransaction<T>(fn: () => T): T {
+  if (db.isTransaction) {
+    const sp = `sp_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    db.exec(`SAVEPOINT ${sp}`);
+    try {
+      const result = fn();
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      return result;
+    } catch (err) {
+      try {
+        db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+        db.exec(`RELEASE SAVEPOINT ${sp}`);
+      } catch {
+        // ignore savepoint rollback failure
+      }
+      throw err;
+    }
+  }
   db.exec('BEGIN IMMEDIATE');
   try {
     const result = fn();
@@ -734,9 +1302,11 @@ export function mapInvoiceRow(
   };
 }
 
-export function generateNextInvoiceNumber(businessDate: string): string {
+export function generateNextInvoiceNumber(businessDate: string, overrideDeviceId?: string): string {
   const compactDate = businessDate.replace(/-/g, '');
-  const prefix = `INV-${compactDate}-`;
+  const rawDev = overrideDeviceId || getDeviceId();
+  const deviceTag = rawDev.replace(/[^a-fA-F0-9]/g, '').toUpperCase() || 'DEV0';
+  const prefix = `INV-${compactDate}-${deviceTag}-`;
   const row = db
     .prepare(
       `SELECT COUNT(*) AS cnt FROM invoices WHERE invoice_number LIKE ?`
@@ -1173,7 +1743,8 @@ export function resetTrialShop(): void {
 }
 
 export function isTutorialActive(): boolean {
-  const row = mainDb.prepare(`SELECT value FROM app_meta WHERE key = 'tutorial_active'`).get() as
+  if (!hasActiveBusiness()) return false;
+  const row = getActiveDb().prepare(`SELECT value FROM app_meta WHERE key = 'tutorial_active'`).get() as
     | { value: string }
     | undefined;
   return row?.value === '1';
@@ -1190,7 +1761,8 @@ export function getTutorialSummary(): {
   invoices: number;
   payments: number;
 } {
-  if (!isTutorialActive() && !fs.existsSync(TUTORIAL_DB_FILE)) {
+  const tFile = getActiveTutorialDbFile();
+  if (!isTutorialActive() && !fs.existsSync(tFile)) {
     return { products: 0, batches: 0, customers: 0, invoices: 0, payments: 0 };
   }
   return runWithTutorialDb(() => ({
@@ -1226,7 +1798,8 @@ export function startTutorialSandbox(actor: {
   name: string;
   role: StaffRole;
 }): { ok: boolean; active: boolean; seeded: boolean; recordCount: number } {
-  if (isTutorialActive() && fs.existsSync(TUTORIAL_DB_FILE)) {
+  const tFile = getActiveTutorialDbFile();
+  if (isTutorialActive() && fs.existsSync(tFile)) {
     const st = getTutorialStatus();
     return { ok: true, active: true, seeded: false, recordCount: st.recordCount };
   }
@@ -1241,14 +1814,14 @@ export function startTutorialSandbox(actor: {
     tutorialDb = null;
   }
   for (const suffix of ['', '-wal', '-shm']) {
-    const f = `${TUTORIAL_DB_FILE}${suffix}`;
+    const f = `${tFile}${suffix}`;
     if (fs.existsSync(f)) {
       fs.unlinkSync(f);
     }
   }
 
-  // Read staff rows from mainDb (for FK integrity in tutorialDb)
-  const staffRows = mainDb
+  // Read staff rows from active business DB (for FK integrity in tutorialDb)
+  const staffRows = getActiveDb()
     .prepare(
       `SELECT id, name, name_ta, role, pin_salt, pin_hash, is_active, failed_attempts, locked_until_ms, onboarding_completed, created_at, updated_at
        FROM staff`,
@@ -1258,8 +1831,9 @@ export function startTutorialSandbox(actor: {
   const now = getColomboTimestamp();
   const today = getColomboBusinessDate();
 
+  const currentBizId = getActiveBusinessIdSafe() || 'tutorial';
   runWithTutorialDb(() => {
-    initDatabase();
+    initBusinessSchema(currentBizId);
 
     withTransaction(() => {
       for (const s of staffRows) {
@@ -1336,7 +1910,7 @@ export function startTutorialSandbox(actor: {
     });
   });
 
-  mainDb.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('tutorial_active', '1')`).run();
+  getActiveDb().prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('tutorial_active', '1')`).run();
   const finalStatus = getTutorialStatus();
   return { ok: true, active: true, seeded: true, recordCount: finalStatus.recordCount };
 }
@@ -1348,6 +1922,7 @@ export function startTutorialSandbox(actor: {
  */
 export function cleanupTutorialSandbox(): { ok: boolean; removedCount: number } {
   let removedCount = 0;
+  const tFile = getActiveTutorialDbFile();
 
   if (tutorialDb) {
     try {
@@ -1359,16 +1934,18 @@ export function cleanupTutorialSandbox(): { ok: boolean; removedCount: number } 
   }
 
   for (const suffix of ['', '-wal', '-shm']) {
-    const f = `${TUTORIAL_DB_FILE}${suffix}`;
+    const f = `${tFile}${suffix}`;
     if (fs.existsSync(f)) {
       fs.unlinkSync(f);
       removedCount += 1;
     }
   }
 
-  mainDb.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('tutorial_active', '0')`).run();
+  if (hasActiveBusiness()) {
+    getActiveDb().prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('tutorial_active', '0')`).run();
+  }
 
-  if (fs.existsSync(TUTORIAL_DB_FILE)) {
+  if (fs.existsSync(tFile)) {
     throw new Error('Tutorial database file could not be removed.');
   }
 
@@ -1386,17 +1963,13 @@ export function createDatabaseBackup(targetPath: string): void {
     const escaped = tmpPath.replace(/'/g, "''");
     db.exec(`VACUUM INTO '${escaped}';`);
 
-    // Verify backup integrity before committing it over targetPath
-    const verifyDb = new DatabaseSync(tmpPath, { readOnly: true });
-    try {
-      const row = verifyDb.prepare(`PRAGMA integrity_check;`).get() as
-        | { integrity_check?: string }
-        | undefined;
-      if (row?.integrity_check !== 'ok') {
-        throw new Error(`Backup integrity check failed: ${row?.integrity_check || 'unknown'}`);
-      }
-    } finally {
-      verifyDb.close();
+    const check = verifyBackupFile(tmpPath, {
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      expectedBusinessId: getActiveBusinessIdSafe(),
+      requireNonEmptyStaff: false,
+    });
+    if (!check.valid) {
+      throw new Error(check.error || 'Backup integrity check failed.');
     }
 
     if (fs.existsSync(resolved)) {
@@ -1414,12 +1987,76 @@ export function createDatabaseBackup(targetPath: string): void {
   }
 }
 
+export function createManualBusinessBackup(
+  actor?: { id: string; name: string; role: StaffRole },
+  note?: string,
+): { ok: boolean; backup?: BackupMetadata; error?: string } {
+  try {
+    if (!hasActiveBusiness()) {
+      return { ok: false, error: 'No active business selected.' };
+    }
+    const businessId = getActiveBusinessIdSafe();
+    const backupsDir = path.join(path.dirname(getActiveDbFile()), 'backups');
+    const filename = formatBackupFilename(businessId, 'manual');
+    const targetFile = path.join(backupsDir, filename);
+
+    const meta = createWalSafeVerifiedBackup({
+      activeDb: getActiveDb(),
+      targetPath: targetFile,
+      kind: 'manual',
+      businessId,
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      note: note || 'Owner manual backup',
+    });
+
+    if (actor) {
+      writeAuditLog({
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        action: 'MANUAL_BACKUP_CREATED',
+        entityType: 'backup',
+        entityId: meta.filename,
+        after: { backupId: meta.backupId, sizeBytes: meta.sizeBytes, sha256: meta.sha256 },
+      });
+    }
+    appendExternalBackupAudit(backupsDir, {
+      event: 'MANUAL_BACKUP_CREATED',
+      businessId,
+      actorId: actor?.id,
+      actorName: actor?.name,
+      filename: meta.filename,
+      ok: true,
+    });
+
+    return { ok: true, backup: meta };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to create manual backup.';
+    if (hasActiveBusiness()) {
+      const backupsDir = path.join(path.dirname(getActiveDbFile()), 'backups');
+      appendExternalBackupAudit(backupsDir, {
+        event: 'BACKUP_VERIFICATION_FAILED',
+        businessId: getActiveBusinessIdSafe(),
+        actorId: actor?.id,
+        actorName: actor?.name,
+        ok: false,
+        detail: msg,
+      });
+    }
+    return { ok: false, error: msg };
+  }
+}
+
 export function createPreUpdateBackup(
   currentVersion: string,
   nextVersion?: string | null,
 ): { ok: boolean; path?: string; error?: string } {
   try {
-    const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
+    if (!hasActiveBusiness()) {
+      return { ok: true };
+    }
+    const businessId = getActiveBusinessIdSafe();
+    const backupsDir = path.join(path.dirname(getActiveDbFile()), 'backups');
     const safeCurrent = String(currentVersion || 'unknown').replace(/[^a-zA-Z0-9._-]/g, '_');
     const safeNext = String(nextVersion || 'next').replace(/[^a-zA-Z0-9._-]/g, '_');
     const stamp = getColomboBusinessDate();
@@ -1442,29 +2079,19 @@ export function createPreUpdateBackup(
       payments: Number((db.prepare(`SELECT COUNT(*) AS c FROM payments`).get() as { c: number }).c ?? 0),
     };
 
-    createDatabaseBackup(targetFile);
+    const meta = createWalSafeVerifiedBackup({
+      activeDb: getActiveDb(),
+      targetPath: targetFile,
+      kind: 'pre_update',
+      businessId,
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      note: `Pre-update v${safeCurrent} -> v${safeNext}`,
+    });
 
-    if (!fs.existsSync(targetFile) || fs.statSync(targetFile).size <= 0) {
-      return { ok: false, error: 'Backup file was not created or is empty.' };
-    }
-
-    // Verify essential business record counts match source
-    const bDb = new DatabaseSync(targetFile, { readOnly: true });
-    try {
-      const bCounts = {
-        staff: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM staff`).get() as { c: number }).c ?? 0),
-        products: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM products`).get() as { c: number }).c ?? 0),
-        customers: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM customers`).get() as { c: number }).c ?? 0),
-        invoices: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM invoices`).get() as { c: number }).c ?? 0),
-        payments: Number((bDb.prepare(`SELECT COUNT(*) AS c FROM payments`).get() as { c: number }).c ?? 0),
-      };
-      for (const k of ['staff', 'products', 'customers', 'invoices', 'payments'] as const) {
-        if (bCounts[k] !== srcCounts[k]) {
-          return { ok: false, error: `Backup record count mismatch for ${k}.` };
-        }
+    for (const k of ['staff', 'products', 'customers', 'invoices', 'payments'] as const) {
+      if (meta.counts[k] !== srcCounts[k]) {
+        return { ok: false, error: `Backup record count mismatch for ${k}.` };
       }
-    } finally {
-      bDb.close();
     }
 
     return { ok: true, path: targetFile };
@@ -1476,27 +2103,12 @@ export function createPreUpdateBackup(
   }
 }
 
-export interface DatabaseBackupInfo {
-  filename: string;
-  sizeBytes: number;
-  modifiedAt: string;
-}
+export type { DatabaseBackupInfo };
 
 export function listDatabaseBackups(): DatabaseBackupInfo[] {
-  const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
-  if (!fs.existsSync(backupsDir)) return [];
-  return fs
-    .readdirSync(backupsDir)
-    .filter((f) => f.endsWith('.db'))
-    .map((filename) => {
-      const stat = fs.statSync(path.join(backupsDir, filename));
-      return {
-        filename,
-        sizeBytes: stat.size,
-        modifiedAt: stat.mtime.toISOString(),
-      };
-    })
-    .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  if (!hasActiveBusiness()) return [];
+  const backupsDir = path.join(path.dirname(getActiveDbFile()), 'backups');
+  return listBusinessBackups(backupsDir, CURRENT_SCHEMA_VERSION, getActiveBusinessIdSafe());
 }
 
 export function stageDatabaseRestore(filename: string): {
@@ -1506,48 +2118,42 @@ export function stageDatabaseRestore(filename: string): {
   error?: string;
 } {
   try {
+    if (!hasActiveBusiness()) {
+      return { ok: false, error: 'No active business selected.' };
+    }
+    const businessId = getActiveBusinessIdSafe();
     const safeName = path.basename(String(filename || '').trim());
     if (!safeName || safeName !== filename || !safeName.endsWith('.db')) {
       return { ok: false, error: 'Invalid backup filename.' };
     }
 
-    const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
+    const backupsDir = path.join(path.dirname(getActiveDbFile()), 'backups');
     const sourcePath = path.join(backupsDir, safeName);
     if (!fs.existsSync(sourcePath)) {
       return { ok: false, error: 'Selected backup file does not exist.' };
     }
 
-    // Verify SQLite integrity and schema compatibility of the backup before staging
-    const checkDb = new DatabaseSync(sourcePath, { readOnly: true });
-    try {
-      const row = checkDb.prepare(`PRAGMA integrity_check;`).get() as
-        | { integrity_check?: string }
-        | undefined;
-      if (row?.integrity_check !== 'ok') {
-        return { ok: false, error: 'Backup failed SQLite integrity verification.' };
-      }
-      const svRow = checkDb
-        .prepare(`SELECT value FROM app_meta WHERE key = 'schema_version'`)
-        .get() as { value?: string } | undefined;
-      const backupSchemaVersion = Number(svRow?.value ?? 0);
-      if (Number.isFinite(backupSchemaVersion) && backupSchemaVersion > CURRENT_SCHEMA_VERSION) {
-        return {
-          ok: false,
-          error: `Backup schema v${backupSchemaVersion} is newer than supported v${CURRENT_SCHEMA_VERSION}.`,
-        };
-      }
-    } finally {
-      checkDb.close();
+    const check = verifyBackupFile(sourcePath, {
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      expectedBusinessId: businessId,
+      requireNonEmptyStaff: true,
+    });
+    if (!check.valid) {
+      return { ok: false, error: check.error || 'Backup verification failed.' };
     }
 
-    // Safety snapshot of current database before staging restore
-    const safetyBackupPath = path.join(
-      backupsDir,
-      `pre-restore-${getColomboBusinessDate()}-${crypto.randomUUID().slice(0, 6)}.db`,
-    );
-    createDatabaseBackup(safetyBackupPath);
+    const safetyBackupName = formatBackupFilename(businessId, 'pre_restore');
+    const safetyBackupPath = path.join(backupsDir, safetyBackupName);
+    createWalSafeVerifiedBackup({
+      activeDb: getActiveDb(),
+      targetPath: safetyBackupPath,
+      kind: 'pre_restore',
+      businessId,
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      note: `Pre-restore snapshot before staging ${safeName}`,
+    });
 
-    const stagedPath = `${DB_FILE}.pending-restore`;
+    const stagedPath = `${getActiveDbFile()}.pending-restore`;
     fs.copyFileSync(sourcePath, stagedPath);
 
     return { ok: true, stagedPath, safetyBackupPath };
@@ -1559,8 +2165,355 @@ export function stageDatabaseRestore(filename: string): {
   }
 }
 
+export function executeSafeRestore(
+  filename: string,
+  actor?: { id: string; name: string; role: StaffRole },
+  hooks?: {
+    beforeReplace?: () => void;
+    duringReplace?: () => void;
+    afterOpen?: () => void;
+    onCheckpoint?: (stage: string) => void;
+  },
+): {
+  ok: boolean;
+  restored?: boolean;
+  rolledBack?: boolean;
+  safetyBackupPath?: string;
+  restoreOpId?: string;
+  error?: string;
+} {
+  if (!hasActiveBusiness()) {
+    return { ok: false, error: 'No active business selected.' };
+  }
+  const businessId = getActiveBusinessIdSafe()!;
+  const deviceId = getDeviceId();
+  const dbPath = getActiveDbFile();
+  const backupsDir = path.join(path.dirname(dbPath), 'backups');
+  const journalPath = getRestoreJournalPath(dbPath);
+  const lockPath = `${dbPath}.restore.lock`;
+  const stagedPath = `${dbPath}.staging-restore`;
+  const rollbackPath = `${dbPath}.rollback-backup`;
+
+  appendExternalBackupAudit(backupsDir, {
+    event: 'RESTORE_REQUESTED',
+    businessId,
+    actorId: actor?.id,
+    actorName: actor?.name,
+    filename,
+    ok: true,
+  });
+
+  const safeName = path.basename(String(filename || '').trim());
+  if (!safeName || safeName !== filename || !safeName.endsWith('.db')) {
+    const errMsg = 'Invalid backup filename.';
+    appendExternalBackupAudit(backupsDir, {
+      event: 'RESTORE_FAILED',
+      businessId,
+      actorId: actor?.id,
+      actorName: actor?.name,
+      filename,
+      ok: false,
+      detail: errMsg,
+    });
+    return { ok: false, error: errMsg };
+  }
+
+  const sourcePath = path.join(backupsDir, safeName);
+  const preCheck = verifyBackupFile(sourcePath, {
+    maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+    expectedBusinessId: businessId,
+    requireNonEmptyStaff: true,
+  });
+  if (!preCheck.valid) {
+    appendExternalBackupAudit(backupsDir, {
+      event: 'RESTORE_FAILED',
+      businessId,
+      actorId: actor?.id,
+      actorName: actor?.name,
+      filename: safeName,
+      ok: false,
+      detail: preCheck.error,
+    });
+    return { ok: false, error: preCheck.error || 'Selected backup failed verification.' };
+  }
+
+  const sidecarMeta = readBackupMetadata(sourcePath);
+  const restoreOpId = `RST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const createdAt = getColomboTimestamp();
+  let safetyBackupPath = '';
+  let journal: RestoreJournalRecord = {
+    restoreOpId,
+    businessId,
+    deviceId,
+    originalDbPath: dbPath,
+    stagedDbPath: stagedPath,
+    rollbackDbPath: rollbackPath,
+    safetyBackupPath: '',
+    selectedBackupFilename: safeName,
+    selectedBackupId: sidecarMeta?.backupId ?? null,
+    selectedBackupSha256: sidecarMeta?.sha256 ?? null,
+    state: 'PREPARED',
+    createdAt,
+    updatedAt: createdAt,
+    lastError: null,
+  };
+
+  const advanceJournal = (state: RestoreJournalRecord['state'], lastError: string | null = null) => {
+    journal = {
+      ...journal,
+      state,
+      safetyBackupPath,
+      updatedAt: getColomboTimestamp(),
+      lastError,
+    };
+    writeRestoreJournalAtomically(journalPath, journal);
+  };
+
+  try {
+    fs.writeFileSync(lockPath, String(Date.now()), 'utf8');
+    advanceJournal('PREPARED');
+    hooks?.onCheckpoint?.('BEFORE_SAFETY_BACKUP');
+
+    // 1. Create and verify safety backup of current DB
+    safetyBackupPath = path.join(backupsDir, formatBackupFilename(businessId, 'pre_restore'));
+    createWalSafeVerifiedBackup({
+      activeDb: getActiveDb(),
+      targetPath: safetyBackupPath,
+      kind: 'pre_restore',
+      businessId,
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      note: `Pre-restore safety backup before restoring ${safeName}`,
+    });
+    advanceJournal('SAFETY_BACKUP_CREATED');
+    hooks?.onCheckpoint?.('AFTER_SAFETY_BACKUP');
+
+    // 2. Copy to staged DB, run any required migrations on staged copy, and re-verify
+    if (fs.existsSync(stagedPath)) fs.unlinkSync(stagedPath);
+    fs.copyFileSync(sourcePath, stagedPath);
+    const stDb = new DatabaseSync(stagedPath);
+    try {
+      stDb.exec('PRAGMA journal_mode = WAL;');
+      stDb.exec('PRAGMA foreign_keys = ON;');
+      stDb.exec('PRAGMA busy_timeout = 5000;');
+      dbContext.run(stDb, () => {
+        initBusinessSchema(businessId);
+      });
+      stDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } finally {
+      stDb.close();
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      const s = `${stagedPath}${suffix}`;
+      if (fs.existsSync(s)) fs.unlinkSync(s);
+    }
+
+    const postStageCheck = verifyBackupFile(stagedPath, {
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      expectedBusinessId: businessId,
+      requireNonEmptyStaff: true,
+    });
+    if (!postStageCheck.valid) {
+      throw new Error(postStageCheck.error || 'Staged restore database failed verification.');
+    }
+    advanceJournal('STAGED_DATABASE_VERIFIED');
+    hooks?.onCheckpoint?.('AFTER_STAGED_VERIFIED');
+
+    hooks?.beforeReplace?.();
+
+    // 3. Close active handles safely and swap files with durable journal + rollback protection
+    closeActiveBusinessDb();
+    for (const suffix of ['-wal', '-shm']) {
+      const s = `${dbPath}${suffix}`;
+      if (fs.existsSync(s)) fs.unlinkSync(s);
+    }
+    if (fs.existsSync(rollbackPath)) fs.unlinkSync(rollbackPath);
+    if (fs.existsSync(dbPath)) {
+      fs.renameSync(dbPath, rollbackPath);
+    }
+    advanceJournal('ACTIVE_DATABASE_MOVED');
+    hooks?.onCheckpoint?.('AFTER_ACTIVE_MOVED');
+
+    try {
+      hooks?.duringReplace?.();
+      fs.renameSync(stagedPath, dbPath);
+      advanceJournal('STAGED_DATABASE_INSTALLED');
+      hooks?.onCheckpoint?.('AFTER_STAGED_INSTALLED');
+
+      openBusinessDbHandle(businessId, { skipJournalRecovery: true });
+      dbContext.run(getActiveDb(), () => {
+        initBusinessSchema(businessId);
+      });
+      advanceJournal('DATABASE_REOPENED');
+      hooks?.onCheckpoint?.('AFTER_DATABASE_REOPENED');
+      hooks?.afterOpen?.();
+    } catch (swapErr) {
+      // Automatic rollback to previous working database!
+      closeActiveBusinessDb();
+      for (const suffix of ['', '-wal', '-shm']) {
+        const s = `${dbPath}${suffix}`;
+        if (fs.existsSync(s)) fs.unlinkSync(s);
+      }
+      if (fs.existsSync(rollbackPath)) {
+        fs.renameSync(rollbackPath, dbPath);
+      }
+      openBusinessDbHandle(businessId, { skipJournalRecovery: true });
+      dbContext.run(getActiveDb(), () => {
+        initBusinessSchema(businessId);
+      });
+      const msg = swapErr instanceof Error ? swapErr.message : 'Database replacement failed.';
+      advanceJournal('RESTORE_ROLLED_BACK', msg);
+      appendExternalBackupAudit(backupsDir, {
+        event: 'RESTORE_FAILED',
+        businessId,
+        actorId: actor?.id,
+        actorName: actor?.name,
+        filename: safeName,
+        ok: false,
+        detail: `${msg} (rolled back to previous database)`,
+      });
+      return { ok: false, rolledBack: true, safetyBackupPath, restoreOpId, error: msg };
+    }
+
+    hooks?.onCheckpoint?.('BEFORE_MARK_COMPLETE');
+
+    if (fs.existsSync(rollbackPath)) {
+      try {
+        fs.unlinkSync(rollbackPath);
+      } catch {
+        // non-fatal
+      }
+    }
+
+    advanceJournal('RESTORE_COMPLETED');
+
+    if (actor) {
+      dbContext.run(getActiveDb(), () => {
+        writeAuditLog({
+          actorId: actor.id,
+          actorName: actor.name,
+          actorRole: actor.role,
+          action: 'DATABASE_RESTORE_COMPLETED',
+          entityType: 'system',
+          entityId: safeName,
+          after: { filename: safeName, safetyBackupPath, restoreOpId },
+        });
+      });
+    }
+    appendExternalBackupAudit(backupsDir, {
+      event: 'RESTORE_COMPLETED',
+      businessId,
+      actorId: actor?.id,
+      actorName: actor?.name,
+      filename: safeName,
+      ok: true,
+    });
+
+    return { ok: true, restored: true, safetyBackupPath, restoreOpId };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to restore database backup.';
+    advanceJournal('RESTORE_FAILED', msg);
+    appendExternalBackupAudit(backupsDir, {
+      event: 'RESTORE_FAILED',
+      businessId,
+      actorId: actor?.id,
+      actorName: actor?.name,
+      filename: safeName,
+      ok: false,
+      detail: msg,
+    });
+    return { ok: false, safetyBackupPath: safetyBackupPath || undefined, restoreOpId, error: msg };
+  } finally {
+    if (fs.existsSync(stagedPath)) {
+      try {
+        fs.unlinkSync(stagedPath);
+      } catch {
+        // ignore
+      }
+    }
+    if (fs.existsSync(lockPath)) {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+/**
+ * Safely imports a portable backup (.db + optional .meta.json) copied from a USB drive
+ * or another computer, preserving the backup's original business_id while assigning
+ * this device's own permanent device_id.
+ */
+export function importPortableBackup(
+  sourceDbPath: string,
+): { ok: boolean; businessId?: string; deviceId?: string; importedInto?: string; error?: string } {
+  try {
+    const resolved = path.resolve(sourceDbPath);
+    const check = verifyBackupFile(resolved, {
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      requireNonEmptyStaff: true,
+    });
+    if (!check.valid) {
+      return { ok: false, error: check.error || 'Portable backup failed verification.' };
+    }
+
+    const rdb = new DatabaseSync(resolved, { readOnly: true });
+    let shopNameEn = 'Imported Water Business';
+    let shopNameTa = '';
+    try {
+      const sd = rdb.prepare('SELECT name_en, name_ta FROM shop_details WHERE id = 1').get() as
+        | { name_en?: string; name_ta?: string }
+        | undefined;
+      if (sd?.name_en) shopNameEn = String(sd.name_en);
+      if (sd?.name_ta) shopNameTa = String(sd.name_ta);
+    } finally {
+      rdb.close();
+    }
+
+    const businessId = check.businessId || crypto.randomUUID();
+    const existingBiz = getBusinessById(businessId);
+    const newDeviceId = getDeviceId();
+
+    if (existingBiz) {
+      // Business already exists on this PC: place in that business's backups folder for safe restore
+      const backupsDir = path.join(path.dirname(getBusinessDbPath(businessId)), 'backups');
+      fs.mkdirSync(backupsDir, { recursive: true });
+      const destName = formatBackupFilename(businessId, 'manual');
+      const destPath = path.join(backupsDir, destName);
+      fs.copyFileSync(resolved, destPath);
+      const srcMeta = `${resolved}.meta.json`;
+      if (fs.existsSync(srcMeta)) {
+        fs.copyFileSync(srcMeta, `${destPath}.meta.json`);
+      }
+      return { ok: true, businessId, deviceId: newDeviceId, importedInto: destPath };
+    }
+
+    // New PC / recreated business: register under original businessId and assign this PC's deviceId
+    closeActiveBusinessDb();
+    registerBusinessInRegistry({ businessId, nameEn: shopNameEn, nameTa: shopNameTa });
+    setActiveBusinessId(businessId);
+    const targetDb = getBusinessDbPath(businessId);
+    fs.mkdirSync(path.dirname(targetDb), { recursive: true });
+    fs.copyFileSync(resolved, targetDb);
+    openBusinessDbHandle(businessId, { skipJournalRecovery: true });
+    dbContext.run(getActiveDb(), () => {
+      initBusinessSchema(businessId);
+    });
+    return { ok: true, businessId, deviceId: newDeviceId, importedInto: targetDb };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to import portable backup.',
+    };
+  }
+}
+
 export function runDailyAutoBackup(maxBackups = 7): string | null {
   try {
+    if (!hasActiveBusiness()) {
+      return null;
+    }
     const staffCount = Number(
       (db.prepare(`SELECT COUNT(*) AS cnt FROM staff`).get() as { cnt: number }).cnt ?? 0,
     );
@@ -1568,27 +2521,75 @@ export function runDailyAutoBackup(maxBackups = 7): string | null {
       return null;
     }
 
-    const backupsDir = path.join(path.dirname(DB_FILE), 'backups');
-    const today = getColomboBusinessDate();
-    const targetFile = path.join(backupsDir, `wholesale-billing-${today}.db`);
-    createDatabaseBackup(targetFile);
+    const businessId = getActiveBusinessIdSafe();
+    const dbFile = getActiveDbFile();
+    const backupsDir = path.join(path.dirname(dbFile), 'backups');
+    const todayCompact = getColomboBusinessDate().replace(/-/g, '');
+    const todayLegacy = getColomboBusinessDate();
 
-    const files = fs
-      .readdirSync(backupsDir)
-      .filter((f) => f.startsWith('wholesale-billing-') && f.endsWith('.db'))
-      .sort()
-      .reverse();
-
-    const keepCount = Math.max(1, maxBackups);
-    for (const stale of files.slice(keepCount)) {
-      try {
-        fs.unlinkSync(path.join(backupsDir, stale));
-      } catch {
-        // ignore stale cleanup error
-      }
+    // Do not create unnecessary duplicate daily backups on every startup if today's verified daily backup exists
+    const existingList = listBusinessBackups(backupsDir, CURRENT_SCHEMA_VERSION, businessId);
+    const alreadyToday = existingList.find(
+      (b) =>
+        b.kind === 'daily' &&
+        b.verified &&
+        (b.filename.includes(`-${todayCompact}-`) || b.filename.includes(`-${todayLegacy}`)),
+    );
+    if (alreadyToday) {
+      pruneDailyBackupsSafely({
+        backupsDir,
+        activeDbFile: dbFile,
+        maxDailyBackups: maxBackups,
+        maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+        businessId,
+      });
+      return path.join(backupsDir, alreadyToday.filename);
     }
+
+    const targetFile = path.join(backupsDir, formatBackupFilename(businessId, 'daily'));
+    const meta = createWalSafeVerifiedBackup({
+      activeDb: getActiveDb(),
+      targetPath: targetFile,
+      kind: 'daily',
+      businessId,
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      note: 'Automatic daily backup',
+    });
+
+    appendExternalBackupAudit(backupsDir, {
+      event: 'AUTO_BACKUP_CREATED',
+      businessId,
+      filename: meta.filename,
+      ok: true,
+    });
+
+    const pruneRes = pruneDailyBackupsSafely({
+      backupsDir,
+      activeDbFile: dbFile,
+      maxDailyBackups: maxBackups,
+      maxSupportedSchemaVersion: CURRENT_SCHEMA_VERSION,
+      businessId,
+    });
+    if (pruneRes.deleted.length > 0 || pruneRes.errors.length > 0) {
+      appendExternalBackupAudit(backupsDir, {
+        event: pruneRes.errors.length > 0 ? 'RETENTION_CLEANUP_PARTIAL_ERROR' : 'RETENTION_CLEANUP_COMPLETED',
+        businessId,
+        ok: pruneRes.errors.length === 0,
+        detail: `deleted=${pruneRes.deleted.length} errors=${pruneRes.errors.join('; ')}`,
+      });
+    }
+
     return targetFile;
-  } catch {
+  } catch (err) {
+    if (hasActiveBusiness()) {
+      const backupsDir = path.join(path.dirname(getActiveDbFile()), 'backups');
+      appendExternalBackupAudit(backupsDir, {
+        event: 'AUTO_BACKUP_FAILED',
+        businessId: getActiveBusinessIdSafe(),
+        ok: false,
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
     return null;
   }
 }
@@ -1609,6 +2610,17 @@ export function runPostUpdateHealthCheck(): {
   error?: string;
 } {
   try {
+    if (!hasActiveBusiness()) {
+      initDeviceRegistry();
+      return {
+        ok: true,
+        integrityOk: true,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        maxSupportedVersion: CURRENT_SCHEMA_VERSION,
+        essentialTablesOk: true,
+        counts: { staff: 0, products: 0, customers: 0, invoices: 0, payments: 0 },
+      };
+    }
     const integrity = db.prepare(`PRAGMA integrity_check;`).get() as
       | { integrity_check?: string }
       | undefined;

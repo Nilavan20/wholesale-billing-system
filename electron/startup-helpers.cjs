@@ -167,9 +167,29 @@ function copySqliteWalSafe(srcDbPath, destDbPath) {
 function migrateLegacyUserData({ userDataDir, legacyUserDataDir, appDataDir }) {
   if (!userDataDir) return { migrated: false, reason: 'missing-paths' };
 
+  const registryDb = path.join(userDataDir, 'device-registry.db');
   const destDb = path.join(userDataDir, 'wholesale-billing.db');
 
-  // 1. Check canonical database first
+  // 1. Check canonical multi-business registry or single database first
+  if (fs.existsSync(registryDb)) {
+    const registryCheck = inspectSqliteFileReadOnly(registryDb);
+    if (!registryCheck.valid) {
+      return {
+        migrated: false,
+        recoveryRequired: true,
+        reason: 'registry-corrupted',
+        destDb: registryDb,
+        error: registryCheck.error || 'Device registry database failed integrity_check.',
+      };
+    }
+    return {
+      migrated: false,
+      reason: 'destination-exists',
+      destDb: registryDb,
+      canonicalInfo: registryCheck,
+    };
+  }
+
   if (fs.existsSync(destDb)) {
     const canonicalCheck = inspectSqliteFileReadOnly(destDb);
     if (!canonicalCheck.valid) {

@@ -85,12 +85,25 @@ async function request<T>(
   return parsed as T;
 }
 
+export interface BusinessSummary {
+  businessId: string;
+  nameEn: string;
+  nameTa: string;
+  dbRelPath: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AuthStatusResponse {
   initialized: boolean;
   trialMode: boolean;
   tutorialActive?: boolean;
   shopNameEn: string;
   shopNameTa: string;
+  deviceId?: string;
+  activeBusinessId?: string | null;
+  activeBusiness?: BusinessSummary | null;
+  businesses?: BusinessSummary[];
   staff: StaffUser[];
 }
 
@@ -103,6 +116,9 @@ export interface AuthSessionResponse {
     role: Role;
     onboarding_completed?: boolean;
   };
+  business?: BusinessSummary | null;
+  activeBusinessId?: string | null;
+  businesses?: BusinessSummary[];
   trialMode?: boolean;
   tutorialActive?: boolean;
 }
@@ -227,5 +243,59 @@ export const api = {
       body: {},
       token,
     });
+  },
+
+  getBusinesses(): Promise<{
+    deviceId: string;
+    activeBusinessId: string | null;
+    activeBusiness: BusinessSummary | null;
+    businesses: BusinessSummary[];
+  }> {
+    return request('/businesses', { method: 'GET' });
+  },
+
+  createBusiness(payload: {
+    nameEn: string;
+    nameTa?: string;
+    addressEn?: string;
+    addressTa?: string;
+    phone?: string;
+    taxId?: string;
+    ownerName: string;
+    ownerNameTa?: string;
+    pin: string;
+  }): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>('/businesses/create', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  switchBusiness(businessId: string): Promise<{
+    ok: boolean;
+    activeBusinessId: string;
+    activeBusiness: BusinessSummary;
+    businesses: BusinessSummary[];
+  }> {
+    return request('/businesses/switch', {
+      method: 'POST',
+      body: { businessId },
+    });
+  },
+
+  getLocalSyncStatus(token: string): Promise<{
+    businessId: string | null;
+    deviceId: string;
+    syncStatus: string;
+    cloudAvailable: false;
+    lastPulledCursor: string;
+    lastSuccessfulSyncAt: string | null;
+    pendingCount: number;
+    processingCount: number;
+    failedCount: number;
+    conflictCount: number;
+    totalOutboxCount: number;
+  }> {
+    return request('/sync/local-status', { method: 'GET', token });
   },
 };

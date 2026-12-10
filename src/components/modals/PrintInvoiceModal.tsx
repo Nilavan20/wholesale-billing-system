@@ -168,8 +168,34 @@ export function PrintInvoiceModal({
       aria-modal="true"
       aria-label={`Invoice ${invoice.invoice_number}`}
     >
-      <div className="modal-dialog print-modal-dialog" style={{ maxWidth: format === 'a4' ? 860 : 460 }}>
-        <div className="modal-header no-print" style={{ flexWrap: 'wrap', gap: 10 }}>
+      <div className="modal-dialog print-modal-dialog" style={{ maxWidth: format === 'a4' ? 860 : 460, position: 'relative' }}>
+        <button
+          type="button"
+          className="modal-close-btn no-print"
+          onClick={onClose}
+          aria-label={lang === 'ta' ? 'மூடு' : 'Close'}
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            width: 42,
+            height: 42,
+            fontSize: 22,
+            fontWeight: 900,
+            borderRadius: 10,
+            border: '1px solid #cbd5e1',
+            background: '#f8fafc',
+            color: '#0f172a',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            zIndex: 10,
+          }}
+        >
+          ✕
+        </button>
+        <div className="modal-header no-print" style={{ flexWrap: 'wrap', gap: 10, paddingRight: 54 }}>
           <div>
             <h3 style={{ margin: 0 }}>
               {invoice.invoice_number}
@@ -227,10 +253,6 @@ export function PrintInvoiceModal({
                 {lang === 'ta' ? 'தமிழ்' : 'Tamil'}
               </button>
             </div>
-
-            <button type="button" className="modal-close-btn" onClick={onClose}>
-              ✕
-            </button>
           </div>
         </div>
 

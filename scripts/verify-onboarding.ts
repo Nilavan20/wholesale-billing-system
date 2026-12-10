@@ -17,7 +17,7 @@ const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wbm-onboarding-'));
 const dbFile = path.join(testDir, 'onboarding.db');
 process.env.DB_PATH = dbFile;
 
-const { initDatabase, db, CURRENT_SCHEMA_VERSION, getSchemaVersion } = await import('../src/server/db.ts');
+const { initDatabase, db, CURRENT_SCHEMA_VERSION, getSchemaVersion, getActiveDbFile } = await import('../src/server/db.ts');
 const { createApiRouter } = await import('../src/server/routes.ts');
 const { getTutorialStepsForRole } = await import('../src/data/tutorialSteps.ts');
 
@@ -153,7 +153,7 @@ try {
   const tutStart = await req('/tutorial/start', 'POST', {}, ownerToken);
   assert.equal(tutStart.status, 200);
   assert.equal(tutStart.json.active, true);
-  assert.ok(fs.existsSync(`${dbFile}.tutorial`), 'Isolated tutorial DB file must exist');
+  assert.ok(fs.existsSync(`${getActiveDbFile()}.tutorial`), 'Isolated tutorial DB file must exist');
 
   const prodsInTut = await req('/products/list', 'GET', undefined, ownerToken);
   const tutProdList0 = Array.isArray(prodsInTut.json) ? prodsInTut.json : prodsInTut.json.products;

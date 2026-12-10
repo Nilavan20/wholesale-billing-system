@@ -47,8 +47,9 @@ export function Login({
     typeof window !== 'undefined' ? window.innerWidth < 860 : false,
   );
 
-  // First-Run Setup state
+  // First-Run Setup & New Business state
   const [setupMode, setSetupMode] = useState<'custom' | 'trial'>('custom');
+  const [creatingBusiness, setCreatingBusiness] = useState(false);
   const [ownerName, setOwnerName] = useState('');
   const [shopNameEn, setShopNameEn] = useState('');
   const [shopNameTa, setShopNameTa] = useState('');
@@ -246,6 +247,78 @@ export function Login({
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Setup failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreateBusiness = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ownerName.trim() || !shopNameEn.trim()) {
+      setError(
+        lang === 'ta'
+          ? 'உரிமையாளர் பெயர் மற்றும் வணிகப் பெயர் தேவை'
+          : 'Owner name and business name are required.',
+      );
+      return;
+    }
+    if (!/^\d{4,8}$/.test(setupPin)) {
+      setError(
+        lang === 'ta'
+          ? 'PIN 4 முதல் 8 இலக்க எண்களாக இருக்க வேண்டும்'
+          : 'Owner PIN must be 4 to 8 numeric digits.',
+      );
+      return;
+    }
+    if (setupPin !== setupPinConfirm) {
+      setError(
+        lang === 'ta'
+          ? 'PIN இரண்டும் பொருந்தவில்லை'
+          : 'PIN confirmation does not match.',
+      );
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const result = await api.createBusiness({
+        nameEn: shopNameEn.trim(),
+        nameTa: shopNameTa.trim(),
+        phone: phone.trim(),
+        ownerName: ownerName.trim(),
+        pin: setupPin,
+      });
+      showToast(
+        lang === 'ta' ? 'புதிய வணிகம் உருவாக்கப்பட்டது!' : 'New business workspace created.',
+        'success',
+      );
+      onLogin({
+        token: result.access_token,
+        id: result.user.id,
+        role: result.user.role,
+        name: result.user.name,
+        trialMode: false,
+        onboardingCompleted: result.user.onboarding_completed ?? false,
+        tutorialActive: false,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create business');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSwitchBusiness = async (businessId: string) => {
+    if (!businessId || businessId === status?.activeBusinessId) return;
+    setLoading(true);
+    setError('');
+    setPin('');
+    try {
+      await api.switchBusiness(businessId);
+      await loadStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to switch business');
     } finally {
       setLoading(false);
     }
@@ -633,14 +706,199 @@ export function Login({
                 </div>
               ) : (
                 /* ================= STANDARD DESKTOP SIGN IN (USERS LEFT / LOGIN RIGHT) ================= */
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: isCompactViewport ? '1fr' : 'minmax(250px, 1fr) minmax(290px, 1.05fr)',
-                    gap: isCompactViewport ? 18 : 26,
-                    alignItems: 'stretch',
-                  }}
-                >
+                <>
+                  {/* Active Business Switcher Bar */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '8px 12px',
+                      marginBottom: 16,
+                      borderRadius: 10,
+                      background: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#475569' }}>
+                        {lang === 'ta' ? 'வணிகம்:' : 'Business:'}
+                      </span>
+                      <select
+                        value={status.activeBusinessId || ''}
+                        onChange={(e) => handleSwitchBusiness(e.target.value)}
+                        disabled={loading || creatingBusiness}
+                        aria-label="Select business workspace"
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: 7,
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: '#0F172A',
+                        }}
+                      >
+                        {(status.businesses || []).map((b) => (
+                          <option key={b.businessId} value={b.businessId}>
+                            {lang === 'ta' && b.nameTa ? b.nameTa : b.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                      {status.activeBusinessId && (
+                        <span
+                          title={`Business ID: ${status.activeBusinessId}${status.deviceId ? ` | Device ID: ${status.deviceId}` : ''}`}
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: '#0369A1',
+                            background: '#E0F2FE',
+                            border: '1px solid #BAE6FD',
+                            borderRadius: 999,
+                            padding: '2px 8px',
+                            fontFamily: 'var(--font-mono, monospace)',
+                          }}
+                        >
+                          ID: {status.activeBusinessId.slice(0, 8)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatingBusiness((v) => !v);
+                        setError('');
+                      }}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 7,
+                        border: '1px solid #CBD5E1',
+                        background: creatingBusiness ? '#E2E8F0' : '#FFFFFF',
+                        color: '#0F172A',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {creatingBusiness
+                        ? lang === 'ta'
+                          ? 'உள்நுழைவுக்குத் திரும்பு'
+                          : 'Back to Sign In'
+                        : lang === 'ta'
+                          ? '+ புதிய வணிகம்'
+                          : '+ New Business'}
+                    </button>
+                  </div>
+
+                  {creatingBusiness ? (
+                    <form onSubmit={handleCreateBusiness} style={{ display: 'grid', gap: 12 }}>
+                      <div style={{ fontSize: 15, fontWeight: 800, color: '#0F172A' }}>
+                        {lang === 'ta' ? 'புதிய வணிகத்தை உருவாக்கவும்' : 'Create New Business Workspace'}
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                          {lang === 'ta' ? 'வணிகப் பெயர்' : 'Business Name'} *
+                        </label>
+                        <input
+                          style={inputStyle}
+                          value={shopNameEn}
+                          onChange={(e) => setShopNameEn(e.target.value)}
+                          placeholder="e.g. Thivi Water Branch 2"
+                          required
+                        />
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: isCompactViewport ? '1fr' : '1fr 1fr', gap: 10 }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                            {lang === 'ta' ? 'உரிமையாளர் பெயர்' : 'Owner Name'} *
+                          </label>
+                          <input
+                            style={inputStyle}
+                            value={ownerName}
+                            onChange={(e) => setOwnerName(e.target.value)}
+                            placeholder="Owner name"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                            {lang === 'ta' ? 'தொலைபேசி' : 'Phone'}
+                          </label>
+                          <input
+                            style={inputStyle}
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="Optional"
+                          />
+                        </div>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: isCompactViewport ? '1fr' : '1fr 1fr', gap: 10 }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                            {lang === 'ta' ? 'உரிமையாளர் PIN (4–8 எண்கள்)' : 'Owner PIN (4–8 digits)'} *
+                          </label>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={8}
+                            style={inputStyle}
+                            value={setupPin}
+                            onChange={(e) => setSetupPin(e.target.value.replace(/\D/g, ''))}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                            {lang === 'ta' ? 'PIN உறுதிப்படுத்துக' : 'Confirm PIN'} *
+                          </label>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={8}
+                            style={inputStyle}
+                            value={setupPinConfirm}
+                            onChange={(e) => setSetupPinConfirm(e.target.value.replace(/\D/g, ''))}
+                            required
+                          />
+                        </div>
+                      </div>
+                      {error && (
+                        <div style={{ color: '#DC2626', fontSize: 12.5, fontWeight: 700 }}>{error}</div>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: 10,
+                          border: 'none',
+                          background: '#0284C7',
+                          color: '#FFFFFF',
+                          fontWeight: 800,
+                          fontSize: 14,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {loading
+                          ? lang === 'ta'
+                            ? 'உருவாக்கப்படுகிறது...'
+                            : 'Creating...'
+                          : lang === 'ta'
+                            ? 'புதிய வணிகத்தை உருவாக்கு'
+                            : 'Create Business Workspace'}
+                      </button>
+                    </form>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: isCompactViewport ? '1fr' : 'minmax(250px, 1fr) minmax(290px, 1.05fr)',
+                        gap: isCompactViewport ? 18 : 26,
+                        alignItems: 'stretch',
+                      }}
+                    >
                   {/* LEFT COLUMN: Staff Accounts */}
                   <div
                     style={{
@@ -1104,6 +1362,8 @@ export function Login({
                   )}
                   </div>
                 </div>
+                  )}
+                </>
               )}
             </section>
           </div>

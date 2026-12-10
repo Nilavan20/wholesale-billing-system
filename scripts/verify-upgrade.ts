@@ -244,7 +244,7 @@ try {
 
   // Corrupt restore file rejected
   const corruptBackupName = 'corrupt-test.db';
-  fs.writeFileSync(path.join(path.dirname(mainDbPath), 'backups', corruptBackupName), 'corrupt');
+  fs.writeFileSync(path.join(path.dirname(dailyPath!), corruptBackupName), 'corrupt');
   const badRestore = stageDatabaseRestore(corruptBackupName);
   assert.equal(badRestore.ok, false);
   console.log('  [PASS] Pre-update backup, daily auto-backup, idempotent migration, unsupported schema guard & corrupt restore block verified');

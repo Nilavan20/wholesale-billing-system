@@ -328,13 +328,25 @@ export function Sale({
     api
       .get<Customer>(`/customers/details/${customer.id}`, token)
       .then((row) => {
-        if (current) setHeldTypes(row.container_types || []);
+        if (!current) return;
+        setHeldTypes(row.container_types || []);
+        setCustomer((curr) =>
+          curr.id === row.id
+            ? {
+                ...curr,
+                balance: Number(row.balance ?? curr.balance),
+                cans: Number(row.cans ?? curr.cans ?? 0),
+                credit_limit: Number(row.credit_limit ?? curr.credit_limit ?? 0),
+                container_types: row.container_types,
+              }
+            : curr,
+        );
       })
       .catch(() => {});
     return () => {
       current = false;
     };
-  }, [customer.id, customer.cans, token]);
+  }, [customer.id, customer.cans, step, token]);
 
   const canOptions = new Map(heldTypes.map((row) => [row.type_id, row]));
   for (const p of products) {
@@ -879,6 +891,11 @@ export function Sale({
                       <small>
                         <Icon name="phone" size={12} /> {c.phone}
                       </small>
+                      {c.cans > 0 && (
+                        <small style={{ display: 'block', color: '#0369a1', fontWeight: 700 }}>
+                          {c.cans} {lang === 'ta' ? 'கேன்கள்' : 'cans'}
+                        </small>
+                      )}
                     </span>
                     <strong className={c.balance > 0 ? 'debt' : 'credit'}>
                       {formatMoney(Math.abs(c.balance))}
@@ -1432,28 +1449,6 @@ export function Sale({
                 })}
             </div>
 
-            <label className="large-cash-box" style={{ marginBottom: 10 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                {lang === 'ta' ? 'தள்ளுபடி (Rs.)' : 'Discount (Rs.)'}
-              </span>
-              <input
-                type="number"
-                min="0"
-                max={subtotal}
-                step="0.01"
-                value={discountInput}
-                onChange={(e) => setDiscountInput(e.target.value)}
-                placeholder="0"
-              />
-            </label>
-            {invalidDiscount && (
-              <p role="alert" style={{ color: '#dc2626', fontSize: 12, fontWeight: 700 }}>
-                {lang === 'ta'
-                  ? 'தள்ளுபடி கூட்டுத்தொகையை விட அதிகமாக இருக்கக் கூடாது.'
-                  : 'Enter a discount no greater than the subtotal.'}
-              </p>
-            )}
-
             <div className="kadan-breakdown-box">
               <div className="breakdown-row">
                 <span>
@@ -1469,147 +1464,46 @@ export function Sale({
               </div>
               <div className="breakdown-row highlight">
                 <span>{lang === 'ta' ? 'இன்றைய பில் தொகை' : "Today's Invoice Total"}</span>
-                <b className="tabular-nums">{formatMoney(total)}</b>
+                <b className="tabular-nums">{formatMoney(subtotal)}</b>
               </div>
               <div className="breakdown-row total-row">
                 <span>{lang === 'ta' ? 'மொத்த நிலுவை' : 'Total Outstanding'}</span>
-                <strong className="tabular-nums">{formatMoney(customer.balance + total)}</strong>
+                <strong className="tabular-nums">{formatMoney(customer.balance + subtotal)}</strong>
               </div>
-            </div>
-
-            <div
-              className="returnable-cans-summary-panel"
-              style={{
-                marginTop: 12,
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: 10,
-                padding: 12,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <Icon name="can" size={18} />
-                <b style={{ fontSize: 13, color: '#0f172a' }}>
-                  {lang === 'ta' ? 'திருப்பித் தரும் கேன்கள் கணக்கு' : 'Returnable Cans Account'}
+              <div className="breakdown-row" style={{ color: '#047857' }}>
+                <span>{lang === 'ta' ? '- தள்ளுபடி' : '- Discount'}</span>
+                <b className="tabular-nums">- {formatMoney(invalidDiscount ? 0 : discount)}</b>
+              </div>
+              <div
+                className="breakdown-row"
+                style={{
+                  paddingTop: 8,
+                  borderTop: '1px dashed #cbd5e1',
+                  fontSize: 18,
+                  fontWeight: 800,
+                  color: '#0f172a',
+                }}
+              >
+                <span style={{ fontSize: 18, fontWeight: 800 }}>
+                  {lang === 'ta' ? 'வசூலிக்க வேண்டிய தொகை:' : 'Collect Amount:'}
+                </span>
+                <strong className="tabular-nums" style={{ fontSize: 20, fontWeight: 900 }}>
+                  {formatMoney(customer.balance + total)}
+                </strong>
+              </div>
+              <div
+                className="breakdown-row"
+                style={{
+                  marginTop: 6,
+                  paddingTop: 8,
+                  borderTop: '1px dashed #cbd5e1',
+                  fontWeight: 700,
+                }}
+              >
+                <span>{lang === 'ta' ? 'பில்லுக்குப் பின் மொத்த கடன்:' : 'Total Debt After Bill:'}</span>
+                <b className="tabular-nums" style={{ color: newBalance > 0 ? '#b45309' : '#15803d' }}>
+                  {formatMoney(newBalance)}
                 </b>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  background: '#ffffff',
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #cbd5e1',
-                  marginBottom: 8,
-                }}
-              >
-                <div>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: '#334155' }}>
-                    {lang === 'ta' ? 'காலி கேன் வரவு:' : 'Empty Cans Returned:'}
-                  </span>
-                  <small style={{ display: 'block', color: '#64748b' }}>
-                    {lang === 'ta'
-                      ? `வாடிக்கையாளரிடம்: ${cansAlreadyWithCustomer} கேன்கள்`
-                      : `Customer holds: ${cansAlreadyWithCustomer} cans`}
-                  </small>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {filledCansGiven > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setCansReturning(String(filledCansGiven))}
-                      title={lang === 'ta' ? 'வழங்கிய அளவைப் பொருத்துக' : 'Match delivered cans'}
-                      style={{
-                        padding: '6px 8px',
-                        borderRadius: 6,
-                        border: '1px solid #BAE6FD',
-                        background: '#F0F9FF',
-                        color: '#0369A1',
-                        fontSize: 11,
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {lang === 'ta' ? `முழுதும் (${filledCansGiven})` : `Match (${filledCansGiven})`}
-                    </button>
-                  )}
-                  <div className="large-cash-box mini-box" style={{ width: 88, margin: 0 }}>
-                    <input
-                      type="number"
-                      min="0"
-                      value={cansReturning}
-                      onChange={(e) => setCansReturning(e.target.value.replace(/-/g, ''))}
-                      placeholder="0"
-                      style={{ width: '100%', textAlign: 'center', fontWeight: 800, fontSize: 16 }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {numCansReturn > 0 && canOptions.size > 1 && (
-                <label style={{ display: 'grid', gap: 4, marginBottom: 8, fontSize: 12, fontWeight: 700 }}>
-                  <span>{lang === 'ta' ? 'கேன் வகை' : 'Can type'}</span>
-                  <select
-                    value={returnCanType}
-                    onChange={(e) => setReturnCanType(e.target.value)}
-                    style={{ padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' }}
-                  >
-                    <option value="">{lang === 'ta' ? 'வகையைத் தேர்ந்தெடு' : 'Choose type'}</option>
-                    {[...canOptions.values()].map((row) => (
-                      <option key={row.type_id} value={row.type_id}>
-                        {lang === 'ta' ? row.ta || row.name : row.name} ({row.held})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              {invalidCans && (
-                <p role="alert" style={{ color: '#dc2626', fontSize: 12, fontWeight: 700 }}>
-                  {lang === 'ta' ? 'கேன் வகையையும் எண்ணிக்கையையும் சரிபார்க்கவும்.' : 'Check the can type and quantity.'}
-                </p>
-              )}
-
-              <div
-                style={{
-                  background: '#f1f5f9',
-                  borderRadius: 8,
-                  padding: '8px 10px',
-                  fontSize: 12,
-                  display: 'grid',
-                  gap: 4,
-                  border: '1px solid #e2e8f0',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                  <span>{lang === 'ta' ? 'ஏற்கனவே உள்ள கேன்கள்:' : 'Cans already held:'}</span>
-                  <b>{cansAlreadyWithCustomer}</b>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0284c7' }}>
-                  <span>{lang === 'ta' ? 'இன்று வழங்கப்பட்டவை:' : 'Filled cans given today:'}</span>
-                  <b>+{filledCansGiven}</b>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}>
-                  <span>{lang === 'ta' ? 'பெறப்பட்ட காலிகள்:' : 'Empty cans received:'}</span>
-                  <b>−{numCansReturn}</b>
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    borderTop: '1px dashed #cbd5e1',
-                    paddingTop: 4,
-                    fontWeight: 800,
-                    color: '#0f172a',
-                  }}
-                >
-                  <span>{lang === 'ta' ? 'விற்பனைக்குப் பின் கேன்கள்:' : 'Cans after this sale:'}</span>
-                  <b style={{ color: cansAfterSale > 0 ? '#0284c7' : '#334155' }}>{cansAfterSale}</b>
-                </div>
               </div>
             </div>
           </div>
@@ -1667,36 +1561,141 @@ export function Sale({
             </div>
 
             {payMode !== 'credit' && (
-              <>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                  {(['cash', 'bank'] as const).map((method) => (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => setPaymentMethod(method)}
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                {(['cash', 'bank'] as const).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setPaymentMethod(method)}
+                    style={{
+                      flex: 1,
+                      padding: '9px 10px',
+                      borderRadius: 10,
+                      border: paymentMethod === method ? '2px solid #2864dc' : '1px solid #cbd5e1',
+                      background: paymentMethod === method ? '#e9f0ff' : '#ffffff',
+                      color: paymentMethod === method ? '#2864dc' : '#475569',
+                      fontWeight: 800,
+                      fontSize: 13,
+                    }}
+                  >
+                    {method === 'cash'
+                      ? lang === 'ta'
+                        ? 'ரொக்கம் (Cash)'
+                        : 'Cash'
+                      : lang === 'ta'
+                        ? 'வங்கி பரிமாற்றம் (Bank Transfer)'
+                        : 'Bank Transfer'}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 1. Discount, 2. Cans Return, 3. Cash Receiving */}
+            <div style={{ display: 'grid', gap: 12, marginBottom: 14 }}>
+              <div className="tender-section" style={{ width: '100%', margin: 0 }}>
+                <label style={{ display: 'block', fontWeight: 700, fontSize: 14, marginBottom: 6 }}>
+                  {lang === 'ta' ? 'தள்ளுபடி:' : 'Discount:'}
+                </label>
+                <div className="large-cash-box">
+                  <span className="cash-box-prefix">Rs.</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max={subtotal}
+                    step="0.01"
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(e.target.value)}
+                    placeholder="0"
+                    style={{ fontSize: 18, fontWeight: 700 }}
+                  />
+                </div>
+                {invalidDiscount && (
+                  <p role="alert" style={{ color: '#dc2626', fontSize: 12, fontWeight: 700, margin: '6px 0 0 0' }}>
+                    {lang === 'ta'
+                      ? 'தள்ளுபடி கூட்டுத்தொகையை விட அதிகமாக இருக்கக் கூடாது.'
+                      : 'Enter a discount no greater than the subtotal.'}
+                  </p>
+                )}
+              </div>
+
+              <div className="tender-section" style={{ width: '100%', margin: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
+                  <label style={{ fontWeight: 700, fontSize: 14 }}>
+                    {lang === 'ta' ? 'காலி கேன் வரவு:' : 'Cans Return:'}
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span
                       style={{
-                        flex: 1,
-                        padding: '9px 10px',
-                        borderRadius: 10,
-                        border: paymentMethod === method ? '2px solid #2864dc' : '1px solid #cbd5e1',
-                        background: paymentMethod === method ? '#e9f0ff' : '#ffffff',
-                        color: paymentMethod === method ? '#2864dc' : '#475569',
+                        fontSize: 15,
                         fontWeight: 800,
-                        fontSize: 13,
+                        color: '#1e3a8a',
+                        background: '#dbeafe',
+                        padding: '5px 12px',
+                        borderRadius: 8,
                       }}
                     >
-                      {method === 'cash'
-                        ? lang === 'ta'
-                          ? 'ரொக்கம் (Cash)'
-                          : 'Cash'
-                        : lang === 'ta'
-                          ? 'வங்கி பரிமாற்றம் (Bank Transfer)'
-                          : 'Bank Transfer'}
-                    </button>
-                  ))}
+                      {lang === 'ta'
+                        ? `கைவசம்: ${cansAlreadyWithCustomer}${filledCansGiven > 0 || numCansReturn > 0 ? ` → பின்: ${cansAfterSale}` : ''} கேன்கள்`
+                        : `Holding: ${cansAlreadyWithCustomer}${filledCansGiven > 0 || numCansReturn > 0 ? ` → After: ${cansAfterSale}` : ''} cans`}
+                    </span>
+                    {filledCansGiven > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCansReturning(String(filledCansGiven))}
+                        title={lang === 'ta' ? 'வழங்கிய அளவைப் பொருத்துக' : 'Match delivered cans'}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 6,
+                          border: '1px solid #BAE6FD',
+                          background: '#F0F9FF',
+                          color: '#0369A1',
+                          fontSize: 12,
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {lang === 'ta' ? `முழுதும் (${filledCansGiven})` : `Match (${filledCansGiven})`}
+                      </button>
+                    )}
+                  </div>
                 </div>
+                <div className="large-cash-box" style={{ width: '50%', minWidth: 160 }}>
+                  <input
+                    type="number"
+                    min="0"
+                    value={cansReturning}
+                    onChange={(e) => setCansReturning(e.target.value.replace(/-/g, ''))}
+                    placeholder="0"
+                    style={{ fontSize: 18, fontWeight: 700 }}
+                  />
+                </div>
+                {numCansReturn > 0 && canOptions.size > 1 && (
+                  <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, marginTop: 8 }}>
+                    <span>{lang === 'ta' ? 'கேன் வகை' : 'Can type'}</span>
+                    <select
+                      value={returnCanType}
+                      onChange={(e) => setReturnCanType(e.target.value)}
+                      style={{ padding: 8, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' }}
+                    >
+                      <option value="">{lang === 'ta' ? 'வகையைத் தேர்ந்தெடு' : 'Choose type'}</option>
+                      {[...canOptions.values()].map((row) => (
+                        <option key={row.type_id} value={row.type_id}>
+                          {lang === 'ta' ? row.ta || row.name : row.name} ({row.held})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {invalidCans && (
+                  <p role="alert" style={{ color: '#dc2626', fontSize: 12, fontWeight: 700, margin: '6px 0 0 0' }}>
+                    {lang === 'ta' ? 'கேன் வகையையும் எண்ணிக்கையையும் சரிபார்க்கவும்.' : 'Check the can type and quantity.'}
+                  </p>
+                )}
+              </div>
 
-                <div className="tender-section" style={{ width: '100%', marginBottom: 12 }}>
+              {payMode !== 'credit' && (
+                <div className="tender-section" style={{ width: '100%', margin: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                     <label style={{ fontWeight: 700, fontSize: 14 }}>
                       {paymentMethod === 'bank'
@@ -1704,8 +1703,8 @@ export function Sale({
                           ? 'வங்கி பரிமாற்ற தொகை:'
                           : 'Bank Transfer Amount:'
                         : lang === 'ta'
-                          ? 'பெற்ற ரொக்கம்:'
-                          : 'Cash Received:'}
+                          ? 'பெறும் ரொக்கம்:'
+                          : 'Cash Receiving:'}
                     </label>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button
@@ -1759,58 +1758,6 @@ export function Sale({
                     </div>
                   )}
 
-                  {!bankExcessBlocked && numCashReceived > total && previousDebt > 0 && (
-                    <div
-                      style={{
-                        marginTop: 10,
-                        padding: 12,
-                        background: '#f0fdf4',
-                        border: '1px solid #bbf7d0',
-                        borderRadius: 10,
-                      }}
-                    >
-                      {paymentMethod === 'cash' && (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 700, color: '#166534' }}>
-                            <input
-                              type="checkbox"
-                              checked={applyToOldDebt}
-                              onChange={(e) => setApplyToOldDebt(e.target.checked)}
-                              style={{ width: 18, height: 18 }}
-                            />
-                            <span>
-                              {lang === 'ta'
-                                ? 'கூடுதல் தொகையை பழைய கடனில் கழிக்கவும்'
-                                : 'Apply excess to old debt'}
-                            </span>
-                          </label>
-                        </div>
-                      )}
-                      <div style={{ fontSize: 13, color: '#14532d', display: 'grid', gap: 4 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span>{lang === 'ta' ? 'இந்த பில்லுக்கு:' : 'Applied to this invoice:'}</span>
-                          <b className="tabular-nums">{formatMoney(appliedToBill)}</b>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span>{lang === 'ta' ? 'பழைய கடனுக்கு வரவு:' : 'Applied to old debt:'}</span>
-                          <b className="tabular-nums">{formatMoney(appliedToDebt)}</b>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span>{lang === 'ta' ? 'திருப்பித் தரும் மீதிப் பணம்:' : 'Change returned:'}</span>
-                          <b className="tabular-nums" style={{ color: '#15803d' }}>
-                            {formatMoney(changeReturned)}
-                          </b>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed #86efac', paddingTop: 4 }}>
-                          <span>{lang === 'ta' ? 'மீதமுள்ள பழைய கடன்:' : 'Remaining old debt:'}</span>
-                          <b className="tabular-nums" style={{ color: '#b45309' }}>
-                            {formatMoney(Math.max(0, previousDebt - appliedToDebt))}
-                          </b>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
                   {!bankExcessBlocked && paymentMethod === 'cash' && numCashReceived > total && previousDebt === 0 && (
                     <div
                       style={{
@@ -1833,15 +1780,10 @@ export function Sale({
                     </div>
                   )}
                 </div>
-              </>
-            )}
-
-            <div className="resulting-balance-banner" style={{ marginTop: 'auto', marginBottom: 12 }}>
-              <span>{lang === 'ta' ? 'பில்லுக்குப் பின் மொத்த கடன்:' : 'Total Debt After Bill:'}</span>
-              <b className="tabular-nums" style={{ color: newBalance > 0 ? '#b45309' : '#15803d' }}>
-                {formatMoney(newBalance)}
-              </b>
+              )}
             </div>
+
+            <div style={{ marginTop: 'auto' }} />
 
             {stalePriceNotice && (
               <div
@@ -1931,7 +1873,7 @@ export function Sale({
                       ? lang === 'ta'
                         ? 'சரிபார்க்கிறது...'
                         : 'Checking...'
-                      : `${t('saveBill')} (${formatMoney(total)})`}
+                      : `${t('saveBill')} (${formatMoney(payMode === 'credit' ? 0 : numCashReceived)})`}
                 </span>
               </button>
             </div>

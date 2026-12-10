@@ -38,6 +38,22 @@
   2. Create a **Public releases-only repository** (e.g. `Nilavan20/water-business-manager-releases`) containing only compiled installers, `.blockmap`, `latest.yml`, and `latest.yml.sig`, **or** host a lightweight authenticated update proxy (e.g. GitHub App backend issuing short-lived pre-signed download URLs).
   3. Never embed GitHub PATs or Ed25519 private keys in the Electron binary.
 
+## 4. Public Repository and Update Delivery Architecture
+
+- Source repository: `Nilavan20/wholesale-billing-system` (Public).
+- Update provider: GitHub Releases.
+- Updater: `electron-updater` with signed update manifests.
+- Clients can access published release metadata and installer assets without GitHub authentication.
+- Ed25519 signature verification remains mandatory.
+- Never embed GitHub PATs, private signing keys or permanent credentials in the Electron binary.
+- Keep the Ed25519 private signing key exclusively in GitHub Actions Secrets.
+- Keep the public verification key inside the application.
+- Verify that the published `latest.yml` and `latest.yml.sig` are accessible without authentication.
+- Verify installer download redirects and asset downloads from a clean, unauthenticated Windows environment.
+- Do not introduce a separate release repository or update proxy unless future requirements justify it.
+
+**Security consideration:** Because the source repository is public, anyone can inspect and clone the source code. Audit the repository history, committed configuration, build artifacts and source files for exposed credentials, API keys, customer data and secrets. Rotate any exposed credentials.
+
 ---
 
 ## 4. Developer Release Checklist

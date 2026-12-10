@@ -6,12 +6,18 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import {
   cleanupTutorialSandbox,
   createDatabaseBackup,
+  createManualBusinessBackup,
+  createNewBusinessWorkspace,
   db,
+  executeSafeRestore,
   generateNextInvoiceNumber,
+  getActiveBusinessIdSafe,
+  getActiveDbFile,
   getNextBatchNumber,
   getShopDetails,
   getStarterBindings,
   getTutorialStatus,
+  hasActiveBusiness,
   hashPayload,
   hashPin,
   hashToken,
@@ -27,11 +33,25 @@ import {
   stageDatabaseRestore,
   startTutorialSandbox,
   stripSnapshotCosts,
+  switchBusinessWorkspace,
   trackTutorialRecordIfActive,
   verifyPin,
   withTransaction,
   writeAuditLog,
 } from './db.ts';
+import {
+  getBusinessById,
+  getDeviceId,
+  listBusinesses,
+  syncStaffMappingsForBusiness,
+  updateBusinessNameInRegistry,
+} from './registry.ts';
+import {
+  enqueueOutboxEvent,
+  getLocalSyncStatus,
+  getPendingOutboxOperations,
+  listSyncConflicts,
+} from './syncOutbox.ts';
 import { getColomboBusinessDate, getColomboTimestamp } from '../shared/colomboTime.ts';
 import { isForbiddenBinding, STARTER_SLOTS } from '../shared/starterCatalog.ts';
 import type { InvoiceSnapshot, StaffRole, StarterSlotKey } from '../shared/types.ts';
@@ -439,10 +459,36 @@ export function createApiRouter(): express.Router {
   // Route business operations to the isolated tutorial SQLite database when
   // server-side training mode is active; auth, staff, tutorial & admin backups
   // always stay on the primary database.
-  router.use((req: Request, _res: Response, next: NextFunction) => {
+  router.use((req: Request, res: Response, next: NextFunction) => {
     const p = req.path || '';
+    const isRegistryOnlyOrBootstrapRoute =
+      p === '/auth/status' ||
+      p === '/auth/bootstrap-owner' ||
+      p === '/auth/bootstrap-trial' ||
+      p === '/businesses' ||
+      p === '/businesses/create' ||
+      p === '/businesses/switch';
+
+    if (!hasActiveBusiness()) {
+      if (isRegistryOnlyOrBootstrapRoute) {
+        next();
+        return;
+      }
+      res.status(409).json({
+        error: 'No active business selected. Please create or select a business first.',
+        code: 'no_active_business',
+      });
+      return;
+    }
+
+    if (p.startsWith('/businesses')) {
+      next();
+      return;
+    }
+
     const isMainDbOnlyRoute =
       p.startsWith('/auth/') ||
+      p.startsWith('/businesses') ||
       p.startsWith('/tutorial/') ||
       p.startsWith('/staff') ||
       p.startsWith('/audit-log') ||
@@ -457,9 +503,139 @@ export function createApiRouter(): express.Router {
   });
 
   // =========================================================================
+  // 0. MULTI-BUSINESS WORKSPACE REGISTRY & SWITCHING
+  // =========================================================================
+  router.get('/businesses', (_req: Request, res: Response) => {
+    const activeBusinessId = getActiveBusinessIdSafe();
+    res.json({
+      deviceId: getDeviceId(),
+      activeBusinessId,
+      activeBusiness: activeBusinessId ? getBusinessById(activeBusinessId) : null,
+      businesses: listBusinesses(),
+    });
+  });
+
+  router.post('/businesses/create', (req: Request, res: Response) => {
+    const {
+      nameEn = '',
+      nameTa = '',
+      addressEn = '',
+      addressTa = '',
+      phone = '',
+      taxId = '',
+      ownerName = '',
+      ownerNameTa = '',
+      pin = '',
+    } = req.body ?? {};
+
+    if (!String(nameEn || '').trim()) {
+      res.status(400).json({ error: 'Business name is required.' });
+      return;
+    }
+    if (!String(ownerName || '').trim()) {
+      res.status(400).json({ error: 'Owner name is required.' });
+      return;
+    }
+    if (!/^\d{4,8}$/.test(String(pin || ''))) {
+      res.status(400).json({ error: 'PIN must be 4 to 8 numeric digits.' });
+      return;
+    }
+
+    try {
+      const created = createNewBusinessWorkspace({
+        nameEn: String(nameEn),
+        nameTa: String(nameTa || ''),
+        addressEn: String(addressEn || ''),
+        addressTa: String(addressTa || ''),
+        phone: String(phone || ''),
+        taxId: String(taxId || ''),
+        ownerName: String(ownerName),
+        ownerNameTa: String(ownerNameTa || ''),
+        pin: String(pin),
+      });
+
+      const accessToken = runWithMainDb(() => {
+        writeAuditLog({
+          actorId: created.owner.id,
+          actorName: created.owner.name,
+          actorRole: 'owner',
+          action: 'BUSINESS_CREATED',
+          entityType: 'business',
+          entityId: created.business.businessId,
+          after: {
+            businessId: created.business.businessId,
+            nameEn: created.business.nameEn,
+            ownerName: created.owner.name,
+          },
+          reason: 'New multi-business workspace created',
+        });
+        return createSessionForStaff(created.owner.id);
+      });
+
+      res.status(201).json({
+        access_token: accessToken,
+        user: {
+          id: created.owner.id,
+          name: created.owner.name,
+          name_ta: created.owner.nameTa,
+          role: created.owner.role,
+          onboarding_completed: created.owner.onboardingCompleted,
+        },
+        business: created.business,
+        activeBusinessId: created.business.businessId,
+        businesses: listBusinesses(),
+        trialMode: false,
+        tutorialActive: false,
+      });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Failed to create business workspace.' });
+    }
+  });
+
+  router.post('/businesses/switch', (req: Request, res: Response) => {
+    const businessId = String(req.body?.businessId ?? '').trim();
+    if (!businessId) {
+      res.status(400).json({ error: 'Business ID is required.' });
+      return;
+    }
+    try {
+      const biz = switchBusinessWorkspace(businessId);
+      res.json({
+        ok: true,
+        activeBusinessId: biz.businessId,
+        activeBusiness: biz,
+        businesses: listBusinesses(),
+      });
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || 'Business not found.' });
+    }
+  });
+
+  // =========================================================================
   // 1. AUTHENTICATION, FIRST-RUN OWNER SETUP & DISPOSABLE TRIAL SCENARIO
   // =========================================================================
   router.get('/auth/status', (_req: Request, res: Response) => {
+    const deviceId = getDeviceId();
+    const activeBusinessId = getActiveBusinessIdSafe();
+    const businesses = listBusinesses();
+    const activeBusiness = activeBusinessId ? getBusinessById(activeBusinessId) : null;
+
+    if (!hasActiveBusiness()) {
+      res.json({
+        initialized: false,
+        trialMode: false,
+        tutorialActive: false,
+        shopNameEn: '',
+        shopNameTa: '',
+        deviceId,
+        activeBusinessId: null,
+        activeBusiness: null,
+        businesses,
+        staff: [],
+      });
+      return;
+    }
+
     const rows = db
       .prepare(
         `SELECT id, name, name_ta, role, is_active, locked_until_ms, onboarding_completed
@@ -480,6 +656,10 @@ export function createApiRouter(): express.Router {
       tutorialActive: isTutorialActive(),
       shopNameEn: shop.nameEn,
       shopNameTa: shop.nameTa,
+      deviceId,
+      activeBusinessId,
+      activeBusiness,
+      businesses,
       staff: rows.map((r) => {
         const lockedUntilMs =
           typeof r.locked_until_ms === 'number' && r.locked_until_ms > Date.now()
@@ -522,6 +702,54 @@ export function createApiRouter(): express.Router {
     }
 
     try {
+      if (!hasActiveBusiness()) {
+        const created = createNewBusinessWorkspace({
+          nameEn: String(shopNameEn || '').trim() || `${String(ownerName).trim()} Water Supply`,
+          nameTa: String(shopNameTa || '').trim(),
+          addressEn: String(addressEn || '').trim(),
+          addressTa: String(addressTa || '').trim(),
+          phone: String(phone || '').trim(),
+          taxId: String(taxId || '').trim(),
+          ownerName: String(ownerName).trim(),
+          ownerNameTa: String(ownerNameTa || '').trim(),
+          pin: String(pin),
+        });
+        const accessToken = runWithMainDb(() => {
+          writeAuditLog({
+            actorId: created.owner.id,
+            actorName: created.owner.name,
+            actorRole: 'owner',
+            action: 'OWNER_BOOTSTRAPPED',
+            entityType: 'staff',
+            entityId: created.owner.id,
+            after: {
+              businessId: created.business.businessId,
+              name: created.owner.name,
+              role: 'owner',
+              shopNameEn: created.business.nameEn,
+            },
+            reason: 'First-run owner setup',
+          });
+          return createSessionForStaff(created.owner.id);
+        });
+        res.status(201).json({
+          access_token: accessToken,
+          user: {
+            id: created.owner.id,
+            name: created.owner.name,
+            name_ta: created.owner.nameTa,
+            role: created.owner.role,
+            onboarding_completed: created.owner.onboardingCompleted,
+          },
+          business: created.business,
+          activeBusinessId: created.business.businessId,
+          businesses: listBusinesses(),
+          trialMode: false,
+          tutorialActive: false,
+        });
+        return;
+      }
+
       const result = withTransaction(() => {
         const existing = (
           db.prepare(`SELECT COUNT(*) AS cnt FROM staff`).get() as { cnt: number }
@@ -554,6 +782,12 @@ export function createApiRouter(): express.Router {
         );
 
         db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('trial_mode', '0')`).run();
+
+        const activeId = getActiveBusinessIdSafe();
+        if (activeId) {
+          updateBusinessNameInRegistry(activeId, String(shopNameEn || '').trim() || 'Water Business', String(shopNameTa || '').trim());
+          syncStaffMappingsForBusiness(activeId, [{ id: ownerId, name: String(ownerName).trim(), role: 'owner' }]);
+        }
 
         writeAuditLog({
           actorId: ownerId,
@@ -589,6 +823,32 @@ export function createApiRouter(): express.Router {
 
   router.post('/auth/bootstrap-trial', (_req: Request, res: Response) => {
     try {
+      if (!hasActiveBusiness()) {
+        const created = createNewBusinessWorkspace({
+          nameEn: 'Thivi Water Demo Shop',
+          ownerName: 'Temp Owner',
+          pin: '1234',
+          onboardingCompleted: true,
+        });
+        runWithMainDb(() => {
+          db.prepare(`DELETE FROM staff`).run();
+          seedDisposableTrialScenario();
+          const staffRows = db.prepare(`SELECT id, name, role FROM staff`).all() as Array<{
+            id: string;
+            name: string;
+            role: StaffRole;
+          }>;
+          syncStaffMappingsForBusiness(created.business.businessId, staffRows);
+        });
+        res.status(201).json({
+          staff: [
+            { name: 'Owner', role: 'owner', pin: '1234' },
+            { name: 'Manager', role: 'manager', pin: '2222' },
+            { name: 'Staff', role: 'employee', pin: '1111' },
+          ],
+        });
+        return;
+      }
       const seeded = seedDisposableTrialScenario();
       res.status(201).json(seeded);
     } catch (err: any) {
@@ -1150,6 +1410,24 @@ export function createApiRouter(): express.Router {
             after: { sku: cleanSku, name: cleanName, unit: cleanUnit, priceCents, costCents, openingQty: qtyNum, isReturnable: Boolean(is_returnable), slotKey: slot_key ?? null },
           });
 
+          enqueueOutboxEvent({
+            operationType: 'PRODUCT_CREATED',
+            entityType: 'product',
+            entityId: typeId,
+            payload: {
+              typeId,
+              sku: cleanSku,
+              nameEn: cleanName,
+              nameTa: String(ta || '').trim(),
+              unit: cleanUnit,
+              sellingPriceCents: priceCents,
+              defaultBuyingCostCents: costCents,
+              openingQty: qtyNum,
+              isReturnable: Boolean(is_returnable),
+              slotKey: slot_key ?? null,
+            },
+          });
+
           const row = db.prepare(`SELECT * FROM products WHERE type_id = ?`).get(typeId) as Record<string, unknown>;
           trackTutorialRecordIfActive('products', typeId);
           return formatProductForClient(row, true);
@@ -1261,6 +1539,20 @@ export function createApiRouter(): express.Router {
           },
           after: {
             name: nextName,
+            sellingPriceCents: nextPriceCents,
+            defaultBuyingCostCents: nextCostCents,
+            unit: nextUnit,
+            isReturnable: nextReturnable === 1,
+          },
+        });
+
+        enqueueOutboxEvent({
+          operationType: 'PRODUCT_UPDATED',
+          entityType: 'product',
+          entityId: String(type_id),
+          payload: {
+            typeId: String(type_id),
+            nameEn: nextName,
             sellingPriceCents: nextPriceCents,
             defaultBuyingCostCents: nextCostCents,
             unit: nextUnit,
@@ -1427,6 +1719,20 @@ export function createApiRouter(): express.Router {
           reason: String(note || 'Stock receipt'),
         });
 
+        enqueueOutboxEvent({
+          operationType: 'STOCK_RECEIVED',
+          entityType: 'stock_batch',
+          entityId: batchId,
+          payload: {
+            batchId,
+            productTypeId: String(type_id),
+            batchNumber,
+            qty: qtyNum,
+            buyingCostCents: batchCostCents,
+            note: String(note || 'Stock receipt'),
+          },
+        });
+
         return { ok: true, batch_id: batchId, batch_number: batchNumber, stock: newStock };
       });
 
@@ -1539,6 +1845,18 @@ export function createApiRouter(): express.Router {
             before: { stockQty: Number(prod.stock_qty) },
             after: { stockQty: newStock, deducted: qtyNum, batchId: batch_id ?? 'FIFO' },
             reason: String(reason),
+          });
+
+          enqueueOutboxEvent({
+            operationType: 'STOCK_ADJUSTED',
+            entityType: 'product',
+            entityId: String(type_id),
+            payload: {
+              productTypeId: String(type_id),
+              deductedQty: qtyNum,
+              batchId: batch_id ?? 'FIFO',
+              reason: String(reason),
+            },
           });
 
           return { ok: true, stock: newStock };
@@ -1854,6 +2172,20 @@ export function createApiRouter(): express.Router {
         after: { name: cleanName, phone: String(phone || '').trim(), creditLimitCents },
       });
 
+      enqueueOutboxEvent({
+        operationType: 'CUSTOMER_CREATED',
+        entityType: 'customer',
+        entityId: id,
+        payload: {
+          customerId: id,
+          name: cleanName,
+          nameTa: String(name_ta || '').trim(),
+          phone: String(phone || '').trim(),
+          address: String(address || '').trim(),
+          creditLimitCents,
+        },
+      });
+
       const fresh = db.prepare(`SELECT * FROM customers WHERE id = ?`).get(id) as Record<string, unknown>;
       trackTutorialRecordIfActive('customers', id);
       return formatCustomerForClient(fresh);
@@ -1918,6 +2250,20 @@ export function createApiRouter(): express.Router {
           entityId: String(customer_id),
           before: { name: existing.name, phone: existing.phone, creditLimitCents: existing.credit_limit_cents },
           after: { name: cleanName, phone: String(phone || '').trim(), creditLimitCents: nextCreditCents },
+        });
+
+        enqueueOutboxEvent({
+          operationType: 'CUSTOMER_UPDATED',
+          entityType: 'customer',
+          entityId: String(customer_id),
+          payload: {
+            customerId: String(customer_id),
+            name: cleanName,
+            nameTa: String(name_ta || '').trim(),
+            phone: String(phone || '').trim(),
+            address: String(address || '').trim(),
+            creditLimitCents: nextCreditCents,
+          },
         });
 
         const fresh = db.prepare(`SELECT * FROM customers WHERE id = ?`).get(String(customer_id)) as Record<string, unknown>;
@@ -2699,6 +3045,36 @@ export function createApiRouter(): express.Router {
           },
         });
 
+        enqueueOutboxEvent({
+          operationId: idem.operationId,
+          operationType: 'INVOICE_CREATED',
+          entityType: 'invoice',
+          entityId: invoiceId,
+          payload: {
+            invoiceId,
+            invoiceNumber,
+            customerId: String(customer_id),
+            staffId: req.staff!.id,
+            businessDateColombo: today,
+            subtotalCents,
+            discountCents,
+            invoiceTotalCents,
+            paymentMethod: dbMethod,
+            tenderedCents,
+            invoicePaidCents,
+            oldDebtAppliedCents,
+            changeCents,
+            invoiceDueCents,
+            emptyCansReturned: emptyReturnQty,
+            items: snapshot.lines.map((l) => ({
+              productTypeId: l.productTypeId,
+              qty: l.qty,
+              unitPriceCents: l.unitPriceCents,
+              lineTotalCents: l.lineTotalCents,
+            })),
+          },
+        });
+
         const freshInv = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invoiceId) as Record<string, unknown>;
         const payload = {
           receipt: buildReceiptFromInvoiceRow(freshInv),
@@ -2861,6 +3237,37 @@ export function createApiRouter(): express.Router {
             });
           }
 
+          const prodMeta = db
+            .prepare(`SELECT is_returnable FROM products WHERE type_id = ?`)
+            .get(line.productTypeId) as { is_returnable?: number } | undefined;
+          if (Number(prodMeta?.is_returnable) === 1) {
+            const heldRow = db
+              .prepare(`SELECT qty_held FROM customer_can_holdings WHERE customer_id = ? AND product_type_id = ?`)
+              .get(String(inv.customer_id), line.productTypeId) as { qty_held?: number } | undefined;
+            const heldQty = Number(heldRow?.qty_held ?? 0);
+            const canDec = Math.min(heldQty, qtyNum);
+            if (canDec > 0) {
+              db.prepare(
+                `UPDATE customer_can_holdings SET qty_held = qty_held - ?, updated_at = ? WHERE customer_id = ? AND product_type_id = ?`,
+              ).run(canDec, now, String(inv.customer_id), line.productTypeId);
+              db.prepare(
+                `INSERT INTO can_movements (id, customer_id, product_type_id, movement_type, qty, invoice_id, note, staff_id, staff_name, business_date_colombo, created_at)
+                 VALUES (?, ?, ?, 'returned_used', ?, ?, ?, ?, ?, ?, ?)`,
+              ).run(
+                `CAN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+                String(inv.customer_id),
+                line.productTypeId,
+                canDec,
+                String(inv.id),
+                `Goods return on ${inv.invoice_number}: ${cleanReason}`,
+                req.staff!.id,
+                req.staff!.name,
+                today,
+                now,
+              );
+            }
+          }
+
           writeAuditLog({
             actorId: req.staff!.id,
             actorName: req.staff!.name,
@@ -2876,6 +3283,24 @@ export function createApiRouter(): express.Router {
               restock: Boolean(restock),
             },
             reason: cleanReason,
+          });
+
+          enqueueOutboxEvent({
+            operationId: idem.operationId,
+            operationType: 'GOODS_RETURNED',
+            entityType: 'goods_return',
+            entityId: retId,
+            payload: {
+              returnId: retId,
+              invoiceId: String(inv.id),
+              invoiceNumber: String(inv.invoice_number),
+              customerId: String(inv.customer_id),
+              productTypeId: line.productTypeId,
+              qtyReturned: qtyNum,
+              creditCents,
+              restock: Boolean(restock),
+              reason: cleanReason,
+            },
           });
 
           const payload = {
@@ -3035,6 +3460,17 @@ export function createApiRouter(): express.Router {
             reason: cleanReason,
           });
 
+          enqueueOutboxEvent({
+            operationType: 'INVOICE_CANCELED',
+            entityType: 'invoice',
+            entityId: String(inv.id),
+            payload: {
+              invoiceId: String(inv.id),
+              invoiceNumber: String(inv.invoice_number),
+              reason: cleanReason,
+            },
+          });
+
           return { ok: true, status: 'cancelled' };
         });
 
@@ -3124,6 +3560,22 @@ export function createApiRouter(): express.Router {
           before: { balanceCents: Number(cust.balance_cents) },
           after: { amountCents, method: dbMethod, balanceCents: newBalanceCents },
           reason: String(notes || ''),
+        });
+
+        enqueueOutboxEvent({
+          operationId: idem.operationId,
+          operationType: 'PAYMENT_RECEIVED',
+          entityType: 'payment',
+          entityId: payId,
+          payload: {
+            paymentId: payId,
+            customerId: String(customer_id),
+            amountCents,
+            method: dbMethod,
+            kind: 'old_debt_collection',
+            note: String(notes || ''),
+            businessDateColombo: today,
+          },
         });
 
         const out = {
@@ -3269,6 +3721,19 @@ export function createApiRouter(): express.Router {
             reason: cleanReason,
           });
 
+          enqueueOutboxEvent({
+            operationType: 'PAYMENT_REVERSED',
+            entityType: 'payment',
+            entityId: revId,
+            payload: {
+              reversalId: revId,
+              originalPaymentId: String(payment_id),
+              customerId: String(orig.customer_id),
+              reversedAmountCents: amountCents,
+              reason: cleanReason,
+            },
+          });
+
           return { ok: true, reversal_id: revId };
         });
 
@@ -3394,6 +3859,22 @@ export function createApiRouter(): express.Router {
             before: { amountCents: oldAmountCents, method: orig.method },
             after: { reversalId: revId, replacementId: repId, amountCents: newAmountCents, method: dbMethod },
             reason: cleanReason,
+          });
+
+          enqueueOutboxEvent({
+            operationType: 'PAYMENT_CORRECTED',
+            entityType: 'payment',
+            entityId: repId,
+            payload: {
+              originalPaymentId: String(payment_id),
+              reversalId: revId,
+              replacementId: repId,
+              customerId: String(orig.customer_id),
+              oldAmountCents,
+              newAmountCents,
+              method: dbMethod,
+              reason: cleanReason,
+            },
           });
 
           return { ok: true, reversal_id: revId, replacement_id: repId };
@@ -3524,6 +4005,20 @@ export function createApiRouter(): express.Router {
             remainingHeld: Number(totalRemainingRow.total_held),
           },
           reason: String(notes || ''),
+        });
+
+        enqueueOutboxEvent({
+          operationId: idem.operationId,
+          operationType: 'EMPTY_CANS_RETURNED',
+          entityType: 'can_movement',
+          entityId: String(customer_id),
+          payload: {
+            customerId: String(customer_id),
+            productTypeId: targetTypeId,
+            usedReturned: usedQty,
+            damagedReturned: dmgQty,
+            note: String(notes || ''),
+          },
         });
 
         const out = {
@@ -3758,8 +4253,31 @@ export function createApiRouter(): express.Router {
         after: { name: cleanName, role },
       });
 
+      enqueueOutboxEvent({
+        operationType: 'STAFF_CREATED',
+        entityType: 'staff',
+        entityId: id,
+        payload: {
+          staffId: id,
+          name: cleanName,
+          nameTa: String(name_ta || '').trim(),
+          role,
+          isActive: true,
+        },
+      });
+
       return { id, name: cleanName, name_ta: String(name_ta || '').trim(), role, is_active: true };
     });
+
+    const activeId = getActiveBusinessIdSafe();
+    if (activeId) {
+      const staffRows = db.prepare(`SELECT id, name, role FROM staff`).all() as Array<{
+        id: string;
+        name: string;
+        role: StaffRole;
+      }>;
+      syncStaffMappingsForBusiness(activeId, staffRows);
+    }
 
     res.status(201).json(created);
   });
@@ -3817,7 +4335,28 @@ export function createApiRouter(): express.Router {
         before: { role: target.role, isActive: Number(target.is_active) === 1 },
         after: { role: nextRole, isActive: nextActive === 1 },
       });
+
+      enqueueOutboxEvent({
+        operationType: 'STAFF_UPDATED',
+        entityType: 'staff',
+        entityId: targetId,
+        payload: {
+          staffId: targetId,
+          role: nextRole,
+          isActive: nextActive === 1,
+        },
+      });
     });
+
+    const activeId = getActiveBusinessIdSafe();
+    if (activeId) {
+      const staffRows = db.prepare(`SELECT id, name, role FROM staff`).all() as Array<{
+        id: string;
+        name: string;
+        role: StaffRole;
+      }>;
+      syncStaffMappingsForBusiness(activeId, staffRows);
+    }
 
     res.json({ ok: true, id: targetId, role: nextRole, is_active: nextActive === 1 });
   });
@@ -3926,9 +4465,27 @@ export function createApiRouter(): express.Router {
             tax_id: String(tax_id).trim(),
           },
         });
+
+        enqueueOutboxEvent({
+          operationType: 'SHOP_DETAILS_UPDATED',
+          entityType: 'shop_details',
+          entityId: '1',
+          payload: {
+            nameEn: String(name_en).trim(),
+            nameTa: String(name_ta).trim(),
+            addressEn: String(address_en).trim(),
+            addressTa: String(address_ta).trim(),
+            phone: String(phone).trim(),
+            taxId: String(tax_id).trim(),
+          },
+        });
       });
 
       const updated = getShopDetails();
+      const activeId = getActiveBusinessIdSafe();
+      if (activeId) {
+        updateBusinessNameInRegistry(activeId, updated.nameEn || 'Water Business', updated.nameTa || '');
+      }
       res.json({
         name_en: updated.nameEn,
         name_ta: updated.nameTa,
@@ -4113,28 +4670,78 @@ export function createApiRouter(): express.Router {
   });
 
   router.get('/admin/backups', requireAuth, requireRole('owner'), (_req: AuthedRequest, res: Response) => {
-    res.json({ backups: listDatabaseBackups() });
+    const activeId = getActiveBusinessIdSafe();
+    const biz = activeId ? getBusinessById(activeId) : null;
+    const backups = listDatabaseBackups();
+    res.json({
+      backups,
+      businessId: activeId,
+      businessName: biz?.nameEn || getShopDetails().nameEn || '',
+      totalCount: backups.length,
+    });
+  });
+
+  router.get('/admin/backups/:filename/meta', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const safeName = path.basename(String(req.params.filename || '').trim());
+    if (!safeName || safeName !== req.params.filename || !safeName.endsWith('.db')) {
+      res.status(400).json({ error: 'Invalid backup filename.' });
+      return;
+    }
+    const metaPath = path.join(path.dirname(getActiveDbFile()), 'backups', `${safeName}.meta.json`);
+    if (!fs.existsSync(metaPath)) {
+      res.status(404).json({ error: 'Backup metadata not found.' });
+      return;
+    }
+    res.download(metaPath, `${safeName}.meta.json`);
+  });
+
+  router.post('/admin/backups/create', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim() : undefined;
+    const result = createManualBusinessBackup(
+      { id: req.staff!.id, name: req.staff!.name, role: req.staff!.role },
+      note,
+    );
+    if (!result.ok) {
+      res.status(500).json({ error: result.error || 'Failed to create verified backup.' });
+      return;
+    }
+    res.status(201).json({ ok: true, backup: result.backup });
   });
 
   router.post('/admin/restore-backup', requireAuth, requireRole('owner'), (req: AuthedRequest, res: Response) => {
     const filename = String(req.body?.filename ?? '').trim();
-    const staged = stageDatabaseRestore(filename);
-    if (!staged.ok) {
-      res.status(400).json({ error: staged.error || 'Failed to stage database restore.' });
+    const restored = executeSafeRestore(filename, {
+      id: req.staff!.id,
+      name: req.staff!.name,
+      role: req.staff!.role,
+    });
+    if (!restored.ok) {
+      res.status(400).json({
+        error: restored.error || 'Failed to restore database backup.',
+        rolledBack: Boolean(restored.rolledBack),
+      });
       return;
     }
 
-    writeAuditLog({
-      actorId: req.staff!.id,
-      actorName: req.staff!.name,
-      actorRole: req.staff!.role,
-      action: 'DATABASE_RESTORE_STAGED',
-      entityType: 'system',
-      entityId: filename,
-      after: { filename, safetyBackupPath: staged.safetyBackupPath },
+    res.json({
+      ok: true,
+      restored: true,
+      restartRequired: true,
+      filename,
+      safetyBackupPath: restored.safetyBackupPath,
     });
+  });
 
-    res.json({ ok: true, restartRequired: true, filename });
+  router.get('/sync/local-status', requireAuth, (_req: AuthedRequest, res: Response) => {
+    res.json(getLocalSyncStatus());
+  });
+
+  router.get('/sync/outbox', requireAuth, requireRole('owner', 'manager'), (_req: AuthedRequest, res: Response) => {
+    res.json({ operations: getPendingOutboxOperations(100) });
+  });
+
+  router.get('/sync/conflicts', requireAuth, requireRole('owner', 'manager'), (_req: AuthedRequest, res: Response) => {
+    res.json({ conflicts: listSyncConflicts() });
   });
 
   return router;

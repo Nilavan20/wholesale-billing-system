@@ -414,6 +414,7 @@ function AuthenticatedApp({
   const [screen, setScreenState] = useState<Screen>('home');
   const [locked, setLocked] = useState(false);
   const [shop, setShop] = useState<ShopDetailsConfig | null>(null);
+  const [activeBusinessId, setActiveBusinessId] = useState<string | null>(null);
   const [workspaceKey, setWorkspaceKey] = useState(0);
 
   // Onboarding & Interactive Guided Tour state
@@ -539,6 +540,10 @@ function AuthenticatedApp({
       .get<ShopDetailsConfig>('/shop-details', session.token)
       .then((d) => setShop(d))
       .catch(() => {});
+    api
+      .getBusinesses()
+      .then((b) => setActiveBusinessId(b.activeBusinessId))
+      .catch(() => {});
   }, [session.id, session.token]);
 
   const resetIdleTimer = useCallback(() => {
@@ -615,6 +620,7 @@ function AuthenticatedApp({
         role={session.role}
         name={session.name}
         shopName={shopDisplayName}
+        businessId={activeBusinessId}
         trialMode={session.trialMode}
         onLock={() => setLocked(true)}
         onLogout={logout}

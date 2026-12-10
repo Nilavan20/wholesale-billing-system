@@ -16,7 +16,7 @@ import express from 'express';
 const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-verification-'));
 process.env.DB_PATH = path.join(testDir, 'trial.sqlite');
 
-const { initDatabase, db } = await import('../src/server/db.ts');
+const { initDatabase, db, closeAllDatabases } = await import('../src/server/db.ts');
 const { createApiRouter } = await import('../src/server/routes.ts');
 const { resolveStarterSlots } = await import('../src/shared/starterCatalog.ts');
 
@@ -435,6 +435,6 @@ try {
   console.log(`\nALL ${passed} VERIFICATION GATES PASSED!`);
 } finally {
   server.close();
-  db.close();
+  closeAllDatabases();
   fs.rmSync(testDir, { recursive: true, force: true });
 }

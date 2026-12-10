@@ -498,33 +498,97 @@ export function SettingsPage({
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [backups, setBackups] = useState<Array<{ filename: string; sizeBytes: number; modifiedAt: string }>>([]);
+  const [backups, setBackups] = useState<Array<{
+    filename: string;
+    sizeBytes: number;
+    modifiedAt: string;
+    kind?: string;
+    verified?: boolean;
+    createdAt?: string;
+  }>>([]);
+  const [backupBusinessName, setBackupBusinessName] = useState('');
+  const [backupBusinessId, setBackupBusinessId] = useState<string | null>(null);
+  const [creatingBackup, setCreatingBackup] = useState(false);
+  const [refreshingBackups, setRefreshingBackups] = useState(false);
   const [selectedBackup, setSelectedBackup] = useState('');
+  const [confirmRestore, setConfirmRestore] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [localSync, setLocalSync] = useState<{
+    businessId: string | null;
+    deviceId: string;
+    pendingCount: number;
+    conflictCount: number;
+    totalOutboxCount: number;
+  } | null>(null);
 
   useEffect(() => {
-    if (role !== 'owner') return;
     api
-      .get<{ backups: Array<{ filename: string; sizeBytes: number; modifiedAt: string }> }>('/admin/backups', token)
-      .then((res) => {
-        const list = Array.isArray(res.backups) ? res.backups : [];
-        setBackups(list);
-        if (list.length > 0) setSelectedBackup(list[0].filename);
-      })
-      .catch(() => {
-        // ignore
-      });
+      .getLocalSyncStatus(token)
+      .then((s) => setLocalSync(s))
+      .catch(() => {});
+  }, [token]);
+
+  const fetchBackups = async () => {
+    if (role !== 'owner') return;
+    setRefreshingBackups(true);
+    try {
+      const res = await api.get<{
+        backups: Array<{
+          filename: string;
+          sizeBytes: number;
+          modifiedAt: string;
+          kind?: string;
+          verified?: boolean;
+          createdAt?: string;
+        }>;
+        businessId?: string | null;
+        businessName?: string;
+      }>('/admin/backups', token);
+      const list = Array.isArray(res.backups) ? res.backups : [];
+      setBackups(list);
+      setBackupBusinessId(res.businessId ?? null);
+      setBackupBusinessName(res.businessName ?? '');
+      if (list.length > 0 && !list.some((b) => b.filename === selectedBackup)) {
+        setSelectedBackup(list[0].filename);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setRefreshingBackups(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBackups();
   }, [role, token]);
+
+  const handleCreateManualBackup = async () => {
+    if (creatingBackup) return;
+    setCreatingBackup(true);
+    try {
+      await api.post('/admin/backups/create', { note: 'Owner manual backup' }, token);
+      await fetchBackups();
+      showToast(
+        lang === 'ta' ? 'சரிபார்க்கப்பட்ட காப்புப் பிரதி உருவாக்கப்பட்டது!' : 'Verified backup created successfully.',
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create backup.', 'error');
+    } finally {
+      setCreatingBackup(false);
+    }
+  };
 
   const handleRestoreBackup = async () => {
     if (!selectedBackup || restoringBackup) return;
     setRestoringBackup(true);
     try {
       await api.post('/admin/restore-backup', { filename: selectedBackup }, token);
+      setConfirmRestore(false);
       showToast(
         lang === 'ta'
-          ? 'காப்புப் பிரதி தயாரானது. ஆப் மறுதொடக்கம் ஆகிறது...'
-          : 'Backup verified and staged. Restarting to apply restore...',
+          ? 'காப்புப் பிரதி வெற்றிகரமாக மீட்டமைக்கப்பட்டது. ஆப் மறுதொடக்கம் ஆகிறது...'
+          : 'Backup verified and restored safely. Restarting application...',
         'success',
       );
       if (window.electronUpdater?.relaunchApp) {
@@ -878,7 +942,63 @@ export function SettingsPage({
                 ? 'உங்கள் அனைத்து விற்பனை, சரக்கு மற்றும் வாடிக்கையாளர் கணக்குகளின் பாதுகாப்பான நகலைப் பதிவிறக்கவும். டெஸ்க்டாப் ஆப் தினசரி தானியங்கி நகலையும் data/backups/ கோப்புறையில் சேமிக்கிறது.'
                 : 'Download a safe snapshot of all sales, stock batches, and customer ledgers. The desktop app also saves automatic daily backups in data/backups/.'}
             </p>
-            <div>
+            <div style={{ display: 'grid', gap: 4, fontSize: 12.5, color: '#334155', padding: '10px 12px', borderRadius: 8, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+              <div>
+                <strong>{lang === 'ta' ? 'தற்போதைய வணிகம்: ' : 'Current Business: '}</strong>
+                <span>{backupBusinessName || '—'}</span>
+                {backupBusinessId && <code style={{ marginLeft: 8, fontSize: 11 }}>{backupBusinessId.slice(0, 8)}</code>}
+              </div>
+              <div>
+                <strong>{lang === 'ta' ? 'கிடைக்கும் காப்புப் பிரதிகள்: ' : 'Available Backups: '}</strong>
+                <span>{backups.length}</span>
+              </div>
+              {backups[0] && (
+                <div>
+                  <strong>{lang === 'ta' ? 'சமீபத்திய காப்புப் பிரதி: ' : 'Most Recent Backup: '}</strong>
+                  <span>{new Date(backups[0].createdAt || backups[0].modifiedAt).toLocaleString()}</span>
+                  <span> ({Math.max(1, Math.round(backups[0].sizeBytes / 1024))} KB) — </span>
+                  <span style={{ color: backups[0].verified !== false ? '#15803D' : '#B91C1C', fontWeight: 700 }}>
+                    {backups[0].verified !== false ? 'Verified' : 'Unverified'}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-modify-large"
+                style={{ background: '#0F766E' }}
+                disabled={creatingBackup}
+                onClick={handleCreateManualBackup}
+              >
+                <Icon name="check" size={16} />
+                <span>
+                  {creatingBackup
+                    ? lang === 'ta'
+                      ? 'உருவாக்குகிறது...'
+                      : 'Creating Backup...'
+                    : lang === 'ta'
+                      ? 'இப்போது காப்புப் பிரதி எடு'
+                      : 'Create Backup'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn-modify-large"
+                style={{ background: '#334155' }}
+                disabled={refreshingBackups}
+                onClick={fetchBackups}
+              >
+                <span>
+                  {refreshingBackups
+                    ? lang === 'ta'
+                      ? 'புதுப்பிக்கிறது...'
+                      : 'Refreshing...'
+                    : lang === 'ta'
+                      ? 'பட்டியலைப் புதுப்பி'
+                      : 'Refresh Backup List'}
+                </span>
+              </button>
               <button
                 type="button"
                 className="btn-modify-large"
@@ -905,35 +1025,62 @@ export function SettingsPage({
                   <span>{lang === 'ta' ? 'உள்ளூர் காப்புப் பிரதியிலிருந்து மீட்டமை' : 'Restore from Local Backup'}</span>
                   <select
                     value={selectedBackup}
-                    onChange={(e) => setSelectedBackup(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedBackup(e.target.value);
+                      setConfirmRestore(false);
+                    }}
                     style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}
                   >
                     {backups.map((b) => (
                       <option key={b.filename} value={b.filename}>
-                        {b.filename} ({Math.max(1, Math.round(b.sizeBytes / 1024))} KB)
+                        {b.filename} ({Math.max(1, Math.round(b.sizeBytes / 1024))} KB){b.verified === false ? ' [UNVERIFIED]' : ''}
                       </option>
                     ))}
                   </select>
                 </label>
-                <div>
-                  <button
-                    type="button"
-                    className="btn-modify-large"
-                    style={{ background: '#B45309' }}
-                    disabled={restoringBackup || !selectedBackup}
-                    onClick={handleRestoreBackup}
-                  >
-                    <span>
-                      {restoringBackup
-                        ? lang === 'ta'
-                          ? 'மீட்டமைக்கிறது...'
-                          : 'Staging Restore...'
-                        : lang === 'ta'
-                          ? 'தேர்ந்தெடுத்த நகலை மீட்டமை'
-                          : 'Verify & Restore Selected Backup'}
-                    </span>
-                  </button>
-                </div>
+                {!confirmRestore ? (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn-modify-large"
+                      style={{ background: '#B45309' }}
+                      disabled={restoringBackup || !selectedBackup}
+                      onClick={() => setConfirmRestore(true)}
+                    >
+                      <span>
+                        {lang === 'ta' ? 'தேர்ந்தெடுத்த நகலை மீட்டமை' : 'Restore Backup'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ padding: 10, borderRadius: 8, background: '#FFFBEB', border: '1px solid #FDE68A', display: 'grid', gap: 8 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#92400E' }}>
+                      {lang === 'ta'
+                        ? 'எச்சரிக்கை: இது தற்போதைய வணிகத் தரவைத் தேர்ந்தெடுத்த காப்புப் பிரதியால் மாற்றும் (மாற்றுவதற்கு முன் தானியங்கி பாதுகாப்பு நகல் எடுக்கப்படும்). தொடரலாமா?'
+                        : 'Warning: Restoring replaces your current business database with the selected backup (a safety backup of your current data is taken automatically first). Confirm restore?'}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn-modify-large"
+                        style={{ background: '#B91C1C' }}
+                        disabled={restoringBackup}
+                        onClick={handleRestoreBackup}
+                      >
+                        <span>{restoringBackup ? 'Restoring...' : 'Confirm & Restore Now'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-modify-large"
+                        style={{ background: '#475569' }}
+                        disabled={restoringBackup}
+                        onClick={() => setConfirmRestore(false)}
+                      >
+                        <span>{lang === 'ta' ? 'ரத்து' : 'Cancel'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1110,6 +1257,39 @@ export function SettingsPage({
                   {lang === 'ta' ? 'எனது பயிற்சியை மீண்டும் தொடங்கு' : 'Replay My Walkthrough'}
                 </span>
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* 7. Local Sync Readiness (Offline-First Preparation) */}
+        {localSync && (
+          <div className="workflow-card" style={{ display: 'grid', gap: 10 }}>
+            <h3 style={{ margin: 0 }}>
+              {lang === 'ta' ? 'உள்ளூர் ஒத்திசைவு நிலை (Sync Readiness)' : 'Device & Local Sync Readiness'}
+            </h3>
+            <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+              {lang === 'ta'
+                ? 'ஆஃப்லைன்-முதல் உள்ளூர் பயன்முறை. கிளவுட் ஒத்திசைவு இன்னும் இயக்கப்படவில்லை; அனைத்து மாற்றங்களும் இந்தக் கணினியில் பாதுகாப்பாகப் பதிவு செய்யப்படுகின்றன.'
+                : 'Offline-first local mode. Cloud synchronization is not available yet; all business changes are queued safely on this PC.'}
+            </p>
+            <div style={{ display: 'grid', gap: 6, fontSize: 12.5, color: '#334155' }}>
+              <div>
+                <strong>{lang === 'ta' ? 'சாதன ID (Device ID): ' : 'Device ID: '}</strong>
+                <code style={{ fontFamily: 'var(--font-mono, monospace)' }}>{localSync.deviceId}</code>
+              </div>
+              <div>
+                <strong>{lang === 'ta' ? 'வணிக ID (Business ID): ' : 'Business ID: '}</strong>
+                <code style={{ fontFamily: 'var(--font-mono, monospace)' }}>{localSync.businessId || '—'}</code>
+              </div>
+              <div>
+                <strong>{lang === 'ta' ? 'நிலுவையில் உள்ள உள்ளூர் செயல்பாடுகள்: ' : 'Pending Local Operations: '}</strong>
+                <span>{localSync.pendingCount}</span>
+                {localSync.conflictCount > 0 && (
+                  <span style={{ marginLeft: 12, color: '#B45309', fontWeight: 700 }}>
+                    ({localSync.conflictCount} {lang === 'ta' ? 'முரண்பாடுகள்' : 'conflicts'})
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         )}

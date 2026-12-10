@@ -269,6 +269,7 @@ async function run() {
   const okInstall = await handlers.get('updater:install')!();
   assert.equal(okInstall.ok, true);
   assert.equal(mockAutoUpdater.quitAndInstallCalls.length, 1);
+  assert.deepEqual(mockAutoUpdater.quitAndInstallCalls[0], { isSilent: true, isForceRunAfter: true });
   console.log('  [PASS] Download, postpone, backup guard & restart-to-install verified');
 
   controller.dispose();
